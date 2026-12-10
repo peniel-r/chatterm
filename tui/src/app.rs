@@ -15,6 +15,8 @@ use ratatui_image::protocol::Protocol;
 use serde::Deserialize;
 use serde_json::json;
 
+use crate::kitty;
+
 // ── Protocol (mirrors internal/ipc) ───────────────────────────────────────────
 
 #[derive(Deserialize, Default, Debug)]
@@ -113,6 +115,14 @@ pub struct App {
     pub image_dims: RefCell<HashMap<String, Option<(u32, u32)>>>,
     /// Encoded images by path and size in cells (None: failed).
     pub image_cache: RefCell<HashMap<(String, u16, u16), Option<Protocol>>>,
+    /// Draw images with plain Kitty placements instead of ratatui-image (kitty.rs).
+    pub direct: bool,
+    layer: kitty::Layer,
+    /// The pictures the frame being drawn wants on screen, filled by ui::draw.
+    pub wanted: RefCell<Vec<kitty::Wanted>>,
+    /// Size of a cell in pixels when set by the user or known from the
+    /// terminal's identity (main.rs), else the picker's: it shapes pictures.
+    pub cell: Option<(u16, u16)>,
 
     pub width: usize,
     pub height: usize,
@@ -162,6 +172,10 @@ impl App {
             picker,
             image_dims: RefCell::default(),
             image_cache: RefCell::default(),
+            direct: false,
+            layer: kitty::Layer::default(),
+            wanted: RefCell::default(),
+            cell: None,
             width: 0,
             height: 0,
             focus: Focus::ChatList,
@@ -198,10 +212,25 @@ impl App {
         terminal: &mut DefaultTerminal,
         rx: &Receiver<AppEvent>,
     ) -> io::Result<()> {
+        let mut last_size = None;
         while !self.quit {
             let size = terminal.size()?;
             (self.width, self.height) = (size.width as usize, size.height as usize);
+            self.wanted.borrow_mut().clear();
             terminal.draw(|f| crate::ui::draw(f, self))?;
+            if self.direct {
+                // A new size makes ratatui clear the screen, which deletes the pictures.
+                if last_size != Some(size) {
+                    self.layer.forget();
+                    last_size = Some(size);
+                }
+                let seq = self.layer.sync(&self.wanted.borrow());
+                if !seq.is_empty() {
+                    let mut out = io::stdout().lock();
+                    let _ = out.write_all(seq.as_bytes());
+                    let _ = out.flush();
+                }
+            }
             // The timeout redraws for the status flash and the sync indicator.
             match rx.recv_timeout(Duration::from_millis(500)) {
                 Ok(e) => self.handle(e),
@@ -213,6 +242,11 @@ impl App {
             }
         }
         Ok(())
+    }
+
+    /// The bytes that take the pictures off the screen, for when the app ends.
+    pub fn clear_images(&mut self) -> String {
+        self.layer.clear()
     }
 
     /// Continues with a new backend connection.

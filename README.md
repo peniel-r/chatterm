@@ -99,6 +99,17 @@ To log out, run `./run.sh --logout` or delete `whatsapp.db`, then start the app 
 
 Releases: push a version tag (`git tag v0.1.0 && git push origin v0.1.0`). The release workflow runs the tests, publishes a GitHub release and updates `whatsapp-tui` in the `[devstarbyte]` repo. Tags with a `-` (`v0.2.0-beta.1`) become pre-releases and skip pacman. The PKGBUILD lives in `packaging/arch-repo/whatsapp-tui/`: edit it here, not in arch-repo.
 
+### Images in other terminals
+
+The terminal is asked which graphics protocol it supports. Where that answer is wrong, set it yourself:
+
+| Variable | Values | Effect |
+| --- | --- | --- |
+| `WHATSAPP_TUI_IMAGES` | `auto`, `kitty`, `direct`, `sixel`, `iterm2`, `halfblocks` | How pictures are drawn. `kitty` uses Unicode placeholders (kitty, Ghostty); `direct` uses plain Kitty placements, for terminals that draw Kitty graphics but not placeholders. `auto` trusts the terminal |
+| `WHATSAPP_TUI_CELL` | `WxH`, e.g. `10x24` | The size of a terminal cell in pixels, which gives pictures their shape. Needed where the terminal can't report it |
+
+In termica (it sets `TERMICA=1`) both are chosen for you: `direct`, and a 10x24 cell. ConPTY hides the terminal's answers there, so detection would pick Sixel, which termica can't draw. If your font gives another cell size, set `WHATSAPP_TUI_CELL`.
+
 ## Controls
 
 | Input | Action |

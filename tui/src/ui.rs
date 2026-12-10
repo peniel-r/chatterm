@@ -506,13 +506,15 @@ impl App {
             .borrow_mut()
             .entry(path.to_string())
             .or_insert_with(|| image::image_dimensions(path).ok());
+        // The configured cell size, else what the terminal reported.
         let fs = self.picker.font_size();
+        let (cw, ch) = self.cell.unwrap_or((fs.width, fs.height));
         Some(fit_cells(
             dims?,
             max_cols,
             max_rows,
-            fs.width as usize,
-            fs.height as usize,
+            cw as usize,
+            ch as usize,
         ))
     }
 }
@@ -542,6 +544,17 @@ fn fit_cells(
 
 /// Draws an image, encoding it for the terminal on first use.
 fn render_image(f: &mut Frame, app: &App, path: &str, cols: u16, rows: u16, rect: Rect) {
+    if app.direct {
+        // Written after the frame by the layer, not drawn by ratatui.
+        app.wanted.borrow_mut().push(crate::kitty::Wanted {
+            path: path.to_string(),
+            col: rect.x,
+            row: rect.y,
+            cols: rect.width,
+            rows: rect.height,
+        });
+        return;
+    }
     let mut cache = app.image_cache.borrow_mut();
     let proto = cache
         .entry((path.to_string(), cols, rows))
