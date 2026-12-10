@@ -43,12 +43,10 @@ function Invoke-Build {
     go build -ldflags "-X main.version=$version" -o $Backend ./cmd/whatsapp-backend
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-    Write-Host ":: Building $Binary (Rust)..."
-    $env:WHATSAPP_TUI_VERSION = $version
-    cargo build --release --manifest-path tui/Cargo.toml
+    Write-Host ":: Building $Binary (Go)..."
+    go build -ldflags "-X main.version=$version" -o $Binary ./cmd/whatsapp-tui-bt
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-    Copy-Item "tui\target\release\$Binary" $Binary -Force
     # A running backend is still the old build: stop it, the app starts the new one.
     Stop-Backend
     Write-Host ":: Build complete."

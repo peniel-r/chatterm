@@ -1,14 +1,13 @@
 # WhatsApp TUI
 
 ![Go 1.26](https://img.shields.io/badge/Go-1.26-00ADD8?style=flat-square&logo=go&logoColor=white)
-![Rust](https://img.shields.io/badge/Rust-ratatui-DEA584?style=flat-square&logo=rust&logoColor=white)
 ![whatsmeow](https://img.shields.io/badge/WhatsApp-whatsmeow-25D366?style=flat-square&logo=whatsapp&logoColor=white)
 ![Status](https://img.shields.io/badge/status-alpha-orange?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-blue?style=flat-square)
 
 WhatsApp in your terminal: read and send messages and view images without a browser, Electron or the phone app.
 
-The WhatsApp side is a Go backend built on [whatsmeow](https://github.com/tulir/whatsmeow); the interface is Rust with [ratatui](https://ratatui.rs). `whatsapp-backend` runs in the background and `whatsapp-tui` connects to it over a Unix socket (`backend.sock`, JSON lines, protocol in `internal/ipc`). It links as a device through WhatsApp's multi-device API, so your phone doesn't need to stay online. This is an alpha: core messaging and images work, but expect rough edges. Bug reports are welcome.
+The WhatsApp side is a Go backend built on [whatsmeow](https://github.com/tulir/whatsmeow); the interface is Go with [Bubble Tea](https://github.com/charmbracelet/bubbletea). `whatsapp-backend` runs in the background and `whatsapp-tui` connects to it over a Unix socket (`backend.sock`, JSON lines, protocol in `internal/ipc`). It links as a device through WhatsApp's multi-device API, so your phone doesn't need to stay online. This is an alpha: core messaging and images work, but expect rough edges. Bug reports are welcome.
 
 ## Features
 
@@ -63,7 +62,7 @@ A QR code appears in the app. On your phone, open WhatsApp, go to **Linked Devic
 
 ## Build and run
 
-You need Go 1.26+, gcc (for SQLite) and Rust (cargo). `run.sh` installs them for your distro, builds and starts the app:
+You need Go 1.26+, gcc (for SQLite). `run.sh` installs them for your distro, builds and starts the app:
 
 ```sh
 ./run.sh --install arch   # or debian, fedora, opensuse
@@ -74,10 +73,9 @@ Or by hand:
 
 ```sh
 go build -o whatsapp-backend ./cmd/whatsapp-backend
-cargo build --release --manifest-path tui/Cargo.toml
-cp tui/target/release/whatsapp-tui .
+go build -o whatsapp-tui ./cmd/whatsapp-tui-bt
 ./whatsapp-tui
-go test ./... && cargo test --manifest-path tui/Cargo.toml
+go test ./...
 ```
 
 The app keeps its files in the folder it's started from (the project folder with `run.sh`, `~/.local/share/whatsapp-tui/` with the pacman package):
@@ -98,6 +96,17 @@ If you remove this device on your phone, the backend stops and the app shows a n
 To log out, run `./run.sh --logout` or delete `whatsapp.db`, then start the app again.
 
 Releases: push a version tag (`git tag v0.1.0 && git push origin v0.1.0`). The release workflow runs the tests, publishes a GitHub release and updates `whatsapp-tui` in the `[devstarbyte]` repo. Tags with a `-` (`v0.2.0-beta.1`) become pre-releases and skip pacman. The PKGBUILD lives in `packaging/arch-repo/whatsapp-tui/`: edit it here, not in arch-repo.
+
+### Images in other terminals
+
+The terminal is asked which graphics protocol it supports. Where that answer is wrong, set it yourself:
+
+| Variable | Values | Effect |
+| --- | --- | --- |
+| `WHATSAPP_TUI_IMAGES` | `auto`, `kitty`, `direct`, `sixel`, `iterm2`, `halfblocks` | How pictures are drawn. `kitty` uses Unicode placeholders (kitty, Ghostty); `direct` uses plain Kitty placements, for terminals that draw Kitty graphics but not placeholders. `auto` trusts the terminal |
+| `WHATSAPP_TUI_CELL` | `WxH`, e.g. `10x24` | The size of a terminal cell in pixels, which gives pictures their shape. Needed where the terminal can't report it |
+
+In termica (it sets `TERMICA=1`) both are chosen for you: `direct`, and a 10x24 cell. ConPTY hides the terminal's answers there, so detection would pick Sixel, which termica can't draw. If your font gives another cell size, set `WHATSAPP_TUI_CELL`.
 
 ## Controls
 

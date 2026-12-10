@@ -28,20 +28,20 @@ install_deps() {
     case "$distro" in
         arch)
             echo ":: Installing dependencies for Arch..."
-            sudo pacman -S --needed go gcc rust sqlite
+            sudo pacman -S --needed go gcc sqlite
             ;;
         debian|ubuntu)
             echo ":: Installing dependencies for Debian/Ubuntu..."
             sudo apt update
-            sudo apt install -y golang gcc cargo libsqlite3-dev
+            sudo apt install -y golang gcc libsqlite3-dev
             ;;
         fedora)
             echo ":: Installing dependencies for Fedora..."
-            sudo dnf install -y golang gcc cargo sqlite-devel
+            sudo dnf install -y golang gcc sqlite-devel
             ;;
         opensuse|suse)
             echo ":: Installing dependencies for openSUSE..."
-            sudo zypper install -y go gcc cargo sqlite3-devel
+            sudo zypper install -y go gcc sqlite3-devel
             ;;
         *)
             echo "Error: Unknown distro '$distro'"
@@ -57,9 +57,8 @@ build() {
     version=$(git describe --tags --always --dirty 2>/dev/null || echo dev)
     echo ":: Building whatsapp-backend (Go)..."
     go build -ldflags "-X main.version=$version" -o whatsapp-backend ./cmd/whatsapp-backend
-    echo ":: Building $BINARY (Rust)..."
-    WHATSAPP_TUI_VERSION=$version cargo build --release --manifest-path tui/Cargo.toml
-    cp tui/target/release/whatsapp-tui "$BINARY"
+    echo ":: Building $BINARY (Go)..."
+    go build -ldflags "-X main.version=$version" -o "$BINARY" ./cmd/whatsapp-tui-bt
     # A running backend is still the old build: stop it, the app starts the new one.
     stop_backend
     echo ":: Build complete."
