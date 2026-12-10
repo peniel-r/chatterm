@@ -23,40 +23,7 @@ The WhatsApp side is a Go backend built on [whatsmeow](https://github.com/tulir/
 - **Runs in the background.** Quitting the TUI leaves the Chatterm backend running, so messages keep arriving, with desktop notifications. The next start opens instantly with everything up to date. `chatterm --stop` stops the backend.
 - **Images, stickers and GIFs.** Received images, stickers and GIFs download by themselves and show inline: as real images in terminals with sixel, kitty or iTerm2 graphics, and as colored half blocks in any other true-color terminal. Stickers and GIFs show their first frame; GIFs need `ffmpeg` for that and show a small preview without it.
 
-## Install
-
-### Arch Linux
-
-Chatterm is in the signed `[peniel]` pacman repo. Add it to `/etc/pacman.conf`:
-
-```ini
-[peniel]
-SigLevel = Required
-Server = https://raw.githubusercontent.com/peniel-r/arch-repo/master/$arch
-```
-
-trust its signing key once:
-
-```sh
-curl -sL https://raw.githubusercontent.com/peniel-r/arch-repo/master/peniel.asc | sudo pacman-key --add -
-sudo pacman-key --lsign-key 2F59DCCF36A08B6C4BB5556DF8E225736ED216F0
-```
-
-then install it:
-
-```sh
-sudo pacman -Sy chatterm
-```
-
-pacman keeps it up to date with `sudo pacman -Syu`. To keep WhatsApp connected from login on, even before you open the TUI, enable the backend service once:
-
-```sh
-systemctl --user enable --now chatterm-backend
-```
-
-After an update, `systemctl --user restart chatterm-backend` switches to the new version.
-
-### First launch
+## First launch
 
 A QR code appears in the app. On your phone, open WhatsApp, go to **Linked Devices → Link a Device** and scan it. The app connects and loads your chat history; from then on it connects by itself.
 
@@ -91,9 +58,8 @@ Everything is Go, in one module:
 | `internal/ipc` | JSON-lines protocol between backend and TUI |
 | `internal/state` | Shared application state |
 | `internal/types` | Types shared by the packages |
-| `packaging` | Arch `PKGBUILD` and systemd unit |
 
-The app keeps its files in the folder it's started from (the project folder with `run.sh`, `~/.local/share/chatterm/` with the pacman package):
+The app keeps its files in the folder it's started from (the project folder with `run.sh`):
 
 | File | Contents |
 | --- | --- |
@@ -110,7 +76,7 @@ If you remove this device on your phone, the backend stops and the app shows a n
 
 To log out, run `./run.sh --logout` or delete `whatsapp.db`, then start the app again.
 
-Releases: push a version tag (`git tag v0.1.0 && git push origin v0.1.0`). The release workflow runs the tests, publishes a GitHub release and updates `chatterm` in the `[peniel]` repo. Tags with a `-` (`v0.2.0-beta.1`) become pre-releases and skip pacman. The PKGBUILD lives in `packaging/arch-repo/chatterm/`: edit it here, not in arch-repo.
+Releases: push a version tag (`git tag v0.1.0 && git push origin v0.1.0`). The release workflow runs the tests and publishes a GitHub release. Tags with a `-` (`v0.2.0-beta.1`) become pre-releases.
 
 ### Images in other terminals
 
