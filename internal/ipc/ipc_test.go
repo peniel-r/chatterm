@@ -12,8 +12,8 @@ import (
 	"github.com/StarGames2025/Logger"
 	"go.mau.fi/whatsmeow/types"
 
-	"DevStarByte/internal/state"
-	apptypes "DevStarByte/internal/types"
+	"github.com/peniel-r/chatterm/internal/state"
+	apptypes "github.com/peniel-r/chatterm/internal/types"
 )
 
 func TestServe(t *testing.T) {

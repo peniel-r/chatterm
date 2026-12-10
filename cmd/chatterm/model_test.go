@@ -16,7 +16,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"DevStarByte/internal/ipc"
+	"github.com/peniel-r/chatterm/internal/ipc"
 )
 
 // sink is a backend connection that records what the model writes.

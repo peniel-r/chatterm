@@ -9,8 +9,8 @@ import (
 	"github.com/skip2/go-qrcode"
 	"go.mau.fi/whatsmeow/types"
 
-	"DevStarByte/internal/state"
-	apptypes "DevStarByte/internal/types"
+	"github.com/peniel-r/chatterm/internal/state"
+	apptypes "github.com/peniel-r/chatterm/internal/types"
 )
 
 // LoadChats fills the chat list from the database, contacts and joined

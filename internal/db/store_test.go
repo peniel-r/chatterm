@@ -8,7 +8,7 @@ import (
 
 	"github.com/StarGames2025/Logger"
 
-	"DevStarByte/internal/types"
+	"github.com/peniel-r/chatterm/internal/types"
 )
 
 // Saving and reopening keeps quotes and reactions, and a re-delivered copy

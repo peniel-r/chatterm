@@ -19,8 +19,8 @@ import (
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	_ "golang.org/x/image/webp"
 
-	"DevStarByte/internal/db"
-	"DevStarByte/internal/state"
+	"github.com/peniel-r/chatterm/internal/db"
+	"github.com/peniel-r/chatterm/internal/state"
 )
 
 // downloadSlots limits concurrent media downloads (history syncs can contain

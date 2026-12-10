@@ -6,9 +6,9 @@
 *.jpg
 *.log
 media_cache/
-/whatsapp-tui
-/whatsapp-tui.exe
-/whatsapp-backend
-/whatsapp-backend.exe
+/chatterm
+/chatterm.exe
+/chatterm-backend
+/chatterm-backend.exe
 *.sock
 *.addr

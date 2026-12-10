@@ -8,8 +8,8 @@ import (
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 
-	"DevStarByte/internal/state"
-	apptypes "DevStarByte/internal/types"
+	"github.com/peniel-r/chatterm/internal/state"
+	apptypes "github.com/peniel-r/chatterm/internal/types"
 )
 
 // extractMessage converts a message event into an app message. It returns nil

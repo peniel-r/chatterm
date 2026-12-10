@@ -13,7 +13,7 @@ import (
 	"go.mau.fi/whatsmeow/store"
 	watypes "go.mau.fi/whatsmeow/types"
 
-	"DevStarByte/internal/types"
+	"github.com/peniel-r/chatterm/internal/types"
 )
 
 var testLogger *Logger.Logger

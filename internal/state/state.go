@@ -11,8 +11,8 @@ import (
 	"go.mau.fi/whatsmeow"
 	watypes "go.mau.fi/whatsmeow/types"
 
-	"DevStarByte/internal/db"
-	"DevStarByte/internal/types"
+	"github.com/peniel-r/chatterm/internal/db"
+	"github.com/peniel-r/chatterm/internal/types"
 )
 
 // AppState holds all shared runtime state that is accessed by both the

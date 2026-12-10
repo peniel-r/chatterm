@@ -15,7 +15,7 @@ type imageMode struct {
 }
 
 // imageProtocol picks the mode. choice is --images, else
-// $WHATSAPP_TUI_IMAGES: auto, kitty, direct, sixel, iterm2 or halfblocks.
+// $CHATTERM_IMAGES: auto, kitty, direct, sixel, iterm2 or halfblocks.
 //
 // Auto trusts the terminal's answer, except in termica (it sets TERMICA=1):
 // there ConPTY hides the Kitty answer and reports Sixel, which termica can't
@@ -50,7 +50,7 @@ func imageChoice(flagValue string) string {
 	if flagValue != "" {
 		return flagValue
 	}
-	return os.Getenv("WHATSAPP_TUI_IMAGES")
+	return os.Getenv("CHATTERM_IMAGES")
 }
 
 // termicaCell is the cell size in pixels of termica's built-in font at its
@@ -58,7 +58,7 @@ func imageChoice(flagValue string) string {
 const termicaCellW, termicaCellH = 10, 24
 
 // cellSize is the size of a terminal cell in pixels, which gives an image's
-// box its shape: $WHATSAPP_TUI_CELL ("10x24"), else termica's. ok is false
+// box its shape: $CHATTERM_CELL ("10x24"), else termica's. ok is false
 // when neither applies and the terminal's own answer is used.
 //
 // Termica can't tell the program: ConPTY swallows the reply to the size query,

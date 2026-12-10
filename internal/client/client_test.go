@@ -17,8 +17,8 @@ import (
 	"golang.org/x/image/webp"
 	"google.golang.org/protobuf/proto"
 
-	"DevStarByte/internal/state"
-	apptypes "DevStarByte/internal/types"
+	"github.com/peniel-r/chatterm/internal/state"
+	apptypes "github.com/peniel-r/chatterm/internal/types"
 )
 
 var testLogger *Logger.Logger

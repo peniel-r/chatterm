@@ -19,7 +19,7 @@ import (
 
 	_ "golang.org/x/image/webp"
 
-	"DevStarByte/internal/ipc"
+	"github.com/peniel-r/chatterm/internal/ipc"
 )
 
 type focus int

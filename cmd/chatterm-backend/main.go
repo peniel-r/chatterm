@@ -17,10 +17,10 @@ import (
 
 	"github.com/StarGames2025/Logger"
 
-	"DevStarByte/internal/client"
-	"DevStarByte/internal/db"
-	"DevStarByte/internal/ipc"
-	"DevStarByte/internal/state"
+	"github.com/peniel-r/chatterm/internal/client"
+	"github.com/peniel-r/chatterm/internal/db"
+	"github.com/peniel-r/chatterm/internal/ipc"
+	"github.com/peniel-r/chatterm/internal/state"
 )
 
 // Process exit codes.
@@ -29,7 +29,7 @@ const (
 	exitDBInitError      = 10
 	exitDeviceStoreError = 11
 	// exitLoggedOut: the session ended. A service manager or the next
-	// whatsapp-tui starts the backend again, which then pairs anew.
+	// chatterm starts the backend again, which then pairs anew.
 	exitLoggedOut = 12
 )
 
@@ -43,11 +43,11 @@ func main() {
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	debug := flag.Bool("debug", false, "write debug details, including message text, to the log")
 	flag.Usage = func() {
-		fmt.Fprint(flag.CommandLine.Output(), `WhatsApp backend for whatsapp-tui: stays connected, keeps receiving
+		fmt.Fprint(flag.CommandLine.Output(), `Chatterm backend for chatterm: stays connected, keeps receiving
 messages and shows desktop notifications, also while no TUI is open.
-whatsapp-tui starts it if it is not running; it can also run as a service.
+chatterm starts it if it is not running; it can also run as a service.
 
-Usage: whatsapp-backend [--debug] [--version] [--help]
+Usage: chatterm-backend [--debug] [--version] [--help]
 
 Frontends connect to ./backend.sock and speak JSON lines (see internal/ipc).
 Session, chat history, media and the log (.log) are kept in the current folder.
@@ -58,7 +58,7 @@ Options:
 	}
 	flag.Parse()
 	if *showVersion {
-		fmt.Println("whatsapp-backend " + version)
+		fmt.Println("chatterm-backend " + version)
 		return
 	}
 	os.Exit(run(*debug))
@@ -79,7 +79,7 @@ func run(debug bool) int {
 	// Only one backend per data folder: a second one would fight over the session.
 	if c, err := ipc.Dial(); err == nil {
 		c.Close()
-		fmt.Fprintln(os.Stderr, "Error: whatsapp-backend is already running in this folder")
+		fmt.Fprintln(os.Stderr, "Error: chatterm-backend is already running in this folder")
 		return exitError
 	}
 	// whatsmeow logs to stdout: into the log file, as there may be no terminal.
@@ -96,7 +96,7 @@ func run(debug bool) int {
 		fmt.Fprintln(os.Stderr, "Failed to create logger: "+err.Error())
 		return exitError
 	}
-	logger.Info("Starting WhatsApp backend " + version + "...")
+	logger.Info("Starting Chatterm backend " + version + "...")
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -191,7 +191,7 @@ func run(debug bool) int {
 		logger.Info("Stop requested by a frontend")
 	case <-sigCh:
 	}
-	logger.Info("WhatsApp backend shutdown complete")
+	logger.Info("Chatterm backend shutdown complete")
 	return 0
 }
 

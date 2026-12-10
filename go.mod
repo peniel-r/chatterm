@@ -1,4 +1,4 @@
-module DevStarByte
+module github.com/peniel-r/chatterm
 
 go 1.26.0
 

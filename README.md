@@ -1,4 +1,4 @@
-# WhatsApp TUI
+# Chatterm
 
 ![Go 1.26](https://img.shields.io/badge/Go-1.26-00ADD8?style=flat-square&logo=go&logoColor=white)
 ![whatsmeow](https://img.shields.io/badge/WhatsApp-whatsmeow-25D366?style=flat-square&logo=whatsapp&logoColor=white)
@@ -7,7 +7,7 @@
 
 WhatsApp in your terminal: read and send messages and view images without a browser, Electron or the phone app.
 
-The WhatsApp side is a Go backend built on [whatsmeow](https://github.com/tulir/whatsmeow); the interface is Go with [Bubble Tea](https://github.com/charmbracelet/bubbletea). `whatsapp-backend` runs in the background and `whatsapp-tui` connects to it over a Unix socket (`backend.sock`, JSON lines, protocol in `internal/ipc`). It links as a device through WhatsApp's multi-device API, so your phone doesn't need to stay online. This is an alpha: core messaging and images work, but expect rough edges. Bug reports are welcome.
+The WhatsApp side is a Go backend built on [whatsmeow](https://github.com/tulir/whatsmeow); the interface is Go with [Bubble Tea](https://github.com/charmbracelet/bubbletea). `chatterm-backend` runs in the background and `chatterm` connects to it over a Unix socket (`backend.sock`, JSON lines, protocol in `internal/ipc`). It links as a device through WhatsApp's multi-device API, so your phone doesn't need to stay online. This is an alpha: core messaging and images work, but expect rough edges. Bug reports are welcome.
 
 ## Features
 
@@ -20,41 +20,41 @@ The WhatsApp side is a Go backend built on [whatsmeow](https://github.com/tulir/
 - **Replies and reactions.** In the message panel, `k`/`j` select a message: `r` replies to it, `+` reacts with an emoji (send an empty reaction to remove yours). Replies show the quoted message above them; reactions show under the message they belong to.
 - **Send images and files.** Type `/file <path>` in the input. JPEG and PNG go as images, anything else as a document (up to 100 MB).
 - **Read receipts.** Opening a chat marks its new messages as read on your phone and shows the sender blue ticks. Turn this off under Settings (`s` in the chat list).
-- **Runs in the background.** Quitting the TUI leaves the WhatsApp backend running, so messages keep arriving, with desktop notifications. The next start opens instantly with everything up to date. `whatsapp-tui --stop` stops the backend.
+- **Runs in the background.** Quitting the TUI leaves the Chatterm backend running, so messages keep arriving, with desktop notifications. The next start opens instantly with everything up to date. `chatterm --stop` stops the backend.
 - **Images, stickers and GIFs.** Received images, stickers and GIFs download by themselves and show inline: as real images in terminals with sixel, kitty or iTerm2 graphics, and as colored half blocks in any other true-color terminal. Stickers and GIFs show their first frame; GIFs need `ffmpeg` for that and show a small preview without it.
 
 ## Install
 
 ### Arch Linux
 
-WhatsApp TUI is in the signed `[devstarbyte]` pacman repo. Add it to `/etc/pacman.conf`:
+Chatterm is in the signed `[peniel]` pacman repo. Add it to `/etc/pacman.conf`:
 
 ```ini
-[devstarbyte]
+[peniel]
 SigLevel = Required
-Server = https://raw.githubusercontent.com/DevStarByte/arch-repo/master/$arch
+Server = https://raw.githubusercontent.com/peniel-r/arch-repo/master/$arch
 ```
 
 trust its signing key once:
 
 ```sh
-curl -sL https://raw.githubusercontent.com/DevStarByte/arch-repo/master/devstarbyte.asc | sudo pacman-key --add -
+curl -sL https://raw.githubusercontent.com/peniel-r/arch-repo/master/peniel.asc | sudo pacman-key --add -
 sudo pacman-key --lsign-key 2F59DCCF36A08B6C4BB5556DF8E225736ED216F0
 ```
 
 then install it:
 
 ```sh
-sudo pacman -Sy whatsapp-tui
+sudo pacman -Sy chatterm
 ```
 
 pacman keeps it up to date with `sudo pacman -Syu`. To keep WhatsApp connected from login on, even before you open the TUI, enable the backend service once:
 
 ```sh
-systemctl --user enable --now whatsapp-backend
+systemctl --user enable --now chatterm-backend
 ```
 
-After an update, `systemctl --user restart whatsapp-backend` switches to the new version.
+After an update, `systemctl --user restart chatterm-backend` switches to the new version.
 
 ### First launch
 
@@ -72,9 +72,9 @@ You need Go 1.26+ and gcc (for SQLite). `run.sh` installs them for your distro, 
 Or by hand:
 
 ```sh
-go build -o whatsapp-backend ./cmd/whatsapp-backend
-go build -o whatsapp-tui ./cmd/whatsapp-tui
-./whatsapp-tui
+go build -o chatterm-backend ./cmd/chatterm-backend
+go build -o chatterm ./cmd/chatterm
+./chatterm
 go test ./...
 ```
 
@@ -84,8 +84,8 @@ Everything is Go, in one module:
 
 | Path | Contents |
 |------|----------|
-| `cmd/whatsapp-backend` | Background process: whatsmeow session, message store, IPC server |
-| `cmd/whatsapp-tui` | Bubble Tea + Lip Gloss frontend (model, view, image drawing, backend connection) |
+| `cmd/chatterm-backend` | Background process: whatsmeow session, message store, IPC server |
+| `cmd/chatterm` | Bubble Tea + Lip Gloss frontend (model, view, image drawing, backend connection) |
 | `internal/client` | Connects whatsmeow events to the application state; sending, media, receipts, notifications |
 | `internal/db` | SQLite message store |
 | `internal/ipc` | JSON-lines protocol between backend and TUI |
@@ -93,7 +93,7 @@ Everything is Go, in one module:
 | `internal/types` | Types shared by the packages |
 | `packaging` | Arch `PKGBUILD` and systemd unit |
 
-The app keeps its files in the folder it's started from (the project folder with `run.sh`, `~/.local/share/whatsapp-tui/` with the pacman package):
+The app keeps its files in the folder it's started from (the project folder with `run.sh`, `~/.local/share/chatterm/` with the pacman package):
 
 | File | Contents |
 | --- | --- |
@@ -104,13 +104,13 @@ The app keeps its files in the folder it's started from (the project folder with
 
 These files are readable by your user only.
 
-If the backend isn't running, `whatsapp-tui` starts it: it looks next to itself, on `PATH`, or at `$WHATSAPP_BACKEND`. The backend keeps running after you quit; stop it with `whatsapp-tui --stop` (or `./run.sh --stop`). `./run.sh --build` stops it for you, so the new build is used. Options: `--debug` writes debug details to the log, `--version` prints the version, `--help` lists the options.
+If the backend isn't running, `chatterm` starts it: it looks next to itself, on `PATH`, or at `$CHATTERM_BACKEND`. The backend keeps running after you quit; stop it with `chatterm --stop` (or `./run.sh --stop`). `./run.sh --build` stops it for you, so the new build is used. Options: `--debug` writes debug details to the log, `--version` prints the version, `--help` lists the options.
 
 If you remove this device on your phone, the backend stops and the app shows a new QR code to link it again.
 
 To log out, run `./run.sh --logout` or delete `whatsapp.db`, then start the app again.
 
-Releases: push a version tag (`git tag v0.1.0 && git push origin v0.1.0`). The release workflow runs the tests, publishes a GitHub release and updates `whatsapp-tui` in the `[devstarbyte]` repo. Tags with a `-` (`v0.2.0-beta.1`) become pre-releases and skip pacman. The PKGBUILD lives in `packaging/arch-repo/whatsapp-tui/`: edit it here, not in arch-repo.
+Releases: push a version tag (`git tag v0.1.0 && git push origin v0.1.0`). The release workflow runs the tests, publishes a GitHub release and updates `chatterm` in the `[peniel]` repo. Tags with a `-` (`v0.2.0-beta.1`) become pre-releases and skip pacman. The PKGBUILD lives in `packaging/arch-repo/chatterm/`: edit it here, not in arch-repo.
 
 ### Images in other terminals
 
@@ -118,10 +118,10 @@ The terminal is asked which graphics protocol it supports. Where that answer is 
 
 | Variable | Values | Effect |
 | --- | --- | --- |
-| `WHATSAPP_TUI_IMAGES` | `auto`, `kitty`, `direct`, `sixel`, `iterm2`, `halfblocks` | How pictures are drawn. `kitty` uses Unicode placeholders (kitty, Ghostty); `direct` uses plain Kitty placements, for terminals that draw Kitty graphics but not placeholders. `auto` trusts the terminal |
-| `WHATSAPP_TUI_CELL` | `WxH`, e.g. `10x24` | The size of a terminal cell in pixels, which gives pictures their shape. Needed where the terminal can't report it |
+| `CHATTERM_IMAGES` | `auto`, `kitty`, `direct`, `sixel`, `iterm2`, `halfblocks` | How pictures are drawn. `kitty` uses Unicode placeholders (kitty, Ghostty); `direct` uses plain Kitty placements, for terminals that draw Kitty graphics but not placeholders. `auto` trusts the terminal |
+| `CHATTERM_CELL` | `WxH`, e.g. `10x24` | The size of a terminal cell in pixels, which gives pictures their shape. Needed where the terminal can't report it |
 
-In termica (it sets `TERMICA=1`) both are chosen for you: `direct`, and a 10x24 cell. ConPTY hides the terminal's answers there, so detection would pick Sixel, which termica can't draw. If your font gives another cell size, set `WHATSAPP_TUI_CELL`.
+In termica (it sets `TERMICA=1`) both are chosen for you: `direct`, and a 10x24 cell. ConPTY hides the terminal's answers there, so detection would pick Sixel, which termica can't draw. If your font gives another cell size, set `CHATTERM_CELL`.
 
 ## Controls
 
@@ -149,4 +149,4 @@ In termica (it sets `TERMICA=1`) both are chosen for you: `direct`, and a 10x24 
 
 Copyright (c) 2026 StarGames2025
 
-WhatsApp TUI is open source under the [MIT License](LICENSE). It is not affiliated with WhatsApp or Meta.
+Chatterm is open source under the [MIT License](LICENSE). It is not affiliated with WhatsApp or Meta.

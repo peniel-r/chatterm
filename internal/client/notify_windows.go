@@ -9,8 +9,8 @@ import (
 
 	"go.mau.fi/whatsmeow/types"
 
-	"DevStarByte/internal/state"
-	apptypes "DevStarByte/internal/types"
+	"github.com/peniel-r/chatterm/internal/state"
+	apptypes "github.com/peniel-r/chatterm/internal/types"
 )
 
 // notifySend is checked by tests (blanked to stay silent).
@@ -37,7 +37,7 @@ func notifyDesktop(s *state.AppState, chatJID types.JID, msg apptypes.Message) {
 		`$xml = New-Object Windows.Data.Xml.Dom.XmlDocument;` +
 		`$xml.LoadXml('<toast><visual><binding template="ToastText02"><text id="1">` + esc(title) + `</text><text id="2">` + esc(body) + `</text></binding></visual></toast>');` +
 		`$toast = [Windows.UI.Notifications.ToastNotification]::new($xml);` +
-		`[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('WhatsAppTUI').Show($toast)`
+		`[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('Chatterm').Show($toast)`
 	cmd := exec.Command(notifySend, "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script)
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	if err := cmd.Start(); err != nil {

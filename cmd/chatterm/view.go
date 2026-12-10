@@ -11,7 +11,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"DevStarByte/internal/ipc"
+	"github.com/peniel-r/chatterm/internal/ipc"
 )
 
 var (
@@ -92,7 +92,7 @@ func (m *model) View() tea.View {
 	v := tea.NewView("")
 	v.AltScreen = true
 	v.MouseMode = tea.MouseModeCellMotion
-	v.WindowTitle = "WhatsApp TUI"
+	v.WindowTitle = "Chatterm"
 	if m.w < minWidth || m.h < minHeight {
 		v.Content = fmt.Sprintf("Terminal too small (%dx%d). Please resize.", m.w, m.h)
 		return v

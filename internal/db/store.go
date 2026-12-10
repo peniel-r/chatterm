@@ -11,7 +11,7 @@ import (
 	_ "github.com/mattn/go-sqlite3"
 	watypes "go.mau.fi/whatsmeow/types"
 
-	"DevStarByte/internal/types"
+	"github.com/peniel-r/chatterm/internal/types"
 )
 
 // MediaCacheDir is where downloaded images are stored.

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-BINARY="whatsapp-tui"
+BINARY="chatterm"
 
 usage() {
     echo "Usage: $0 [--install <distro>] [--build] [--run] [--stop] [--logout]"
@@ -10,7 +10,7 @@ usage() {
     echo "  --install <distro>  Install dependencies (arch, debian, fedora, opensuse)"
     echo "  --build             Build the binary without running"
     echo "  --run               Run the app (builds automatically if needed)"
-    echo "  --stop              Stop the background WhatsApp backend"
+    echo "  --stop              Stop the background Chatterm backend"
     echo "  --logout            Remove session data and log out"
     echo ""
     echo "Examples:"
@@ -55,17 +55,17 @@ install_deps() {
 build() {
     local version
     version=$(git describe --tags --always --dirty 2>/dev/null || echo dev)
-    echo ":: Building whatsapp-backend (Go)..."
-    go build -ldflags "-X main.version=$version" -o whatsapp-backend ./cmd/whatsapp-backend
+    echo ":: Building chatterm-backend (Go)..."
+    go build -ldflags "-X main.version=$version" -o chatterm-backend ./cmd/chatterm-backend
     echo ":: Building $BINARY (Go)..."
-    go build -ldflags "-X main.version=$version" -o "$BINARY" ./cmd/whatsapp-tui
+    go build -ldflags "-X main.version=$version" -o "$BINARY" ./cmd/chatterm
     # A running backend is still the old build: stop it, the app starts the new one.
     stop_backend
     echo ":: Build complete."
 }
 
 run() {
-    if [ ! -f "$BINARY" ] || [ ! -f whatsapp-backend ]; then
+    if [ ! -f "$BINARY" ] || [ ! -f chatterm-backend ]; then
         build
     fi
     exec ./"$BINARY"

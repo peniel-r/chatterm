@@ -14,7 +14,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"DevStarByte/internal/ipc"
+	"github.com/peniel-r/chatterm/internal/ipc"
 )
 
 // backendMsg is one event from the backend.
@@ -73,18 +73,18 @@ func connect(debug bool) (net.Conn, error) {
 		}
 		select {
 		case err := <-exited:
-			return nil, fmt.Errorf("whatsapp-backend exited (%v), see ./.log", err)
+			return nil, fmt.Errorf("chatterm-backend exited (%v), see ./.log", err)
 		default:
 		}
 	}
-	return nil, errors.New("whatsapp-backend did not start listening, see ./.log")
+	return nil, errors.New("chatterm-backend did not start listening, see ./.log")
 }
 
 // stop asks a running backend to stop and waits until it has.
 func stop() error {
 	c, err := ipc.Dial()
 	if err != nil {
-		return errors.New("whatsapp-backend is not running here")
+		return errors.New("chatterm-backend is not running here")
 	}
 	defer c.Close()
 	if _, err := c.Write([]byte("{\"cmd\":\"shutdown\"}\n")); err != nil {
@@ -98,16 +98,16 @@ func stop() error {
 			c.Close()
 		}
 	}
-	return errors.New("whatsapp-backend did not stop")
+	return errors.New("chatterm-backend did not stop")
 }
 
-// backendPath is $WHATSAPP_BACKEND, else whatsapp-backend next to this
+// backendPath is $CHATTERM_BACKEND, else chatterm-backend next to this
 // program, else on PATH.
 func backendPath() string {
-	if p := os.Getenv("WHATSAPP_BACKEND"); p != "" {
+	if p := os.Getenv("CHATTERM_BACKEND"); p != "" {
 		return p
 	}
-	name := "whatsapp-backend"
+	name := "chatterm-backend"
 	if runtime.GOOS == "windows" {
 		name += ".exe"
 	}

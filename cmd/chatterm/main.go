@@ -1,5 +1,5 @@
-// Command whatsapp-tui is a Bubble Tea + Lip Gloss frontend for
-// whatsapp-backend: a prototype that speaks the same JSON-lines protocol as
+// Command chatterm is a Bubble Tea + Lip Gloss frontend for
+// chatterm-backend: a prototype that speaks the same JSON-lines protocol as
 // the Rust ratatui frontend (internal/ipc), to compare the two.
 package main
 
@@ -19,14 +19,14 @@ func main() {
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	debug := flag.Bool("debug", false, "start the backend with debug details, including message text, in the log")
 	stopBackend := flag.Bool("stop", false, "stop the backend and exit")
-	images := flag.String("images", "", "how to draw images: auto, kitty, sixel, iterm2 or halfblocks (default $WHATSAPP_TUI_IMAGES; kitty in termica, auto elsewhere)")
+	images := flag.String("images", "", "how to draw images: auto, kitty, sixel, iterm2 or halfblocks (default $CHATTERM_IMAGES; kitty in termica, auto elsewhere)")
 	flag.Usage = func() {
 		fmt.Fprint(flag.CommandLine.Output(), `WhatsApp in your terminal (Bubble Tea prototype frontend).
 
-Usage: whatsapp-tui [--debug] [--stop] [--images <protocol>] [--version] [--help]
+Usage: chatterm [--debug] [--stop] [--images <protocol>] [--version] [--help]
 
-Connects to whatsapp-backend in the current folder, starting it first if it
-is not running: found next to this program, on PATH, or at $WHATSAPP_BACKEND.
+Connects to chatterm-backend in the current folder, starting it first if it
+is not running: found next to this program, on PATH, or at $CHATTERM_BACKEND.
 
 Options:
 `)
@@ -35,14 +35,14 @@ Options:
 	flag.Parse()
 	switch {
 	case *showVersion:
-		fmt.Println("whatsapp-tui " + version)
+		fmt.Println("chatterm " + version)
 		return
 	case *stopBackend:
 		if err := stop(); err != nil {
 			fmt.Fprintln(os.Stderr, "Error: "+err.Error())
 			os.Exit(1)
 		}
-		fmt.Println("whatsapp-backend stopped")
+		fmt.Println("chatterm-backend stopped")
 		return
 	}
 
@@ -59,7 +59,7 @@ Options:
 	}
 	l := &link{debug: *debug}
 	m := newModel(l, conn)
-	if w, h, ok := cellSize(os.Getenv("WHATSAPP_TUI_CELL"), os.Getenv("TERMICA") != ""); ok {
+	if w, h, ok := cellSize(os.Getenv("CHATTERM_CELL"), os.Getenv("TERMICA") != ""); ok {
 		m.cellW, m.cellH = w, h
 		m.support = tea.ImageSupportMsg{CellWidth: w, CellHeight: h}
 	}

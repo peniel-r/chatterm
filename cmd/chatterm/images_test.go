@@ -10,7 +10,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"DevStarByte/internal/ipc"
+	"github.com/peniel-r/chatterm/internal/ipc"
 )
 
 func TestImageProtocol(t *testing.T) {
@@ -41,7 +41,7 @@ func TestImageProtocol(t *testing.T) {
 }
 
 func TestImageChoicePrefersFlag(t *testing.T) {
-	t.Setenv("WHATSAPP_TUI_IMAGES", "sixel")
+	t.Setenv("CHATTERM_IMAGES", "sixel")
 	if got := imageChoice(""); got != "sixel" {
 		t.Errorf("environment: %q", got)
 	}

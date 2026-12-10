@@ -5,8 +5,8 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-$Binary = "whatsapp-tui.exe"
-$Backend = "whatsapp-backend.exe"
+$Binary = "chatterm.exe"
+$Backend = "chatterm-backend.exe"
 
 function Show-Usage {
     Write-Host "Usage: .\run.ps1 [--build] [--run] [--stop] [--logout] [--help]"
@@ -14,7 +14,7 @@ function Show-Usage {
     Write-Host "Options:"
     Write-Host "  --build   Build the binaries without running"
     Write-Host "  --run     Run the app (builds automatically if needed)"
-    Write-Host "  --stop    Stop the background WhatsApp backend"
+    Write-Host "  --stop    Stop the background Chatterm backend"
     Write-Host "  --logout  Remove session data and log out"
     Write-Host "  --help    Show this help"
     exit 1
@@ -39,12 +39,12 @@ function Invoke-Build {
         }
     } catch {}
 
-    Write-Host ":: Building whatsapp-backend (Go)..."
-    go build -ldflags "-X main.version=$version" -o $Backend ./cmd/whatsapp-backend
+    Write-Host ":: Building chatterm-backend (Go)..."
+    go build -ldflags "-X main.version=$version" -o $Backend ./cmd/chatterm-backend
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
     Write-Host ":: Building $Binary (Go)..."
-    go build -ldflags "-X main.version=$version" -o $Binary ./cmd/whatsapp-tui
+    go build -ldflags "-X main.version=$version" -o $Binary ./cmd/chatterm
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
     # A running backend is still the old build: stop it, the app starts the new one.

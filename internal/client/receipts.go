@@ -6,7 +6,7 @@ import (
 
 	"go.mau.fi/whatsmeow/types"
 
-	"DevStarByte/internal/state"
+	"github.com/peniel-r/chatterm/internal/state"
 )
 
 // SendReadReceipts tells the senders that the last n incoming messages of a

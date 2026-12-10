@@ -6,7 +6,7 @@ import (
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 
-	"DevStarByte/internal/state"
+	"github.com/peniel-r/chatterm/internal/state"
 )
 
 // canonicalJID returns the JID a chat is stored under. WhatsApp addresses

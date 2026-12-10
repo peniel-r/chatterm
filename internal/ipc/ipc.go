@@ -17,9 +17,9 @@ import (
 
 	watypes "go.mau.fi/whatsmeow/types"
 
-	"DevStarByte/internal/client"
-	"DevStarByte/internal/state"
-	apptypes "DevStarByte/internal/types"
+	"github.com/peniel-r/chatterm/internal/client"
+	"github.com/peniel-r/chatterm/internal/state"
+	apptypes "github.com/peniel-r/chatterm/internal/types"
 )
 
 // Request is one command from the frontend.
