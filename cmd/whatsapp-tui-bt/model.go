@@ -45,6 +45,9 @@ type link struct {
 
 type tickMsg time.Time
 
+// settledMsg ends the wait after a resize before images are placed again.
+type settledMsg struct{}
+
 type model struct {
 	link *link
 	conn net.Conn
@@ -86,6 +89,12 @@ type model struct {
 	msgCache map[string]renderedMsg // by message ID
 	tr       transcript             // all messages of the open chat
 	version  int                    // changes whenever messages changes
+
+	// direct draws images with plain Kitty placements instead of Bubble Tea:
+	// nil unless the terminal needs it (kittylayer.go).
+	direct       *kittyLayer
+	cellW, cellH int // cell size in pixels when configured (images.go), else 0
+	quitting     bool
 }
 
 func newModel(l *link, conn net.Conn) *model {
@@ -121,6 +130,31 @@ func (m *model) flash(s string) {
 }
 
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	_, cmd := m.update(msg)
+	if _, resized := msg.(tea.WindowSizeMsg); resized && m.direct != nil {
+		if wait := m.direct.resized(); wait > 0 {
+			cmd = tea.Batch(cmd, tea.Tick(wait+10*time.Millisecond, func(time.Time) tea.Msg { return settledMsg{} }))
+		}
+	}
+	if m.direct != nil && !m.quitting {
+		if seq := m.direct.sync(m.screenImages()); seq != "" {
+			cmd = tea.Batch(cmd, tea.Raw(seq))
+		}
+	}
+	return m, cmd
+}
+
+// quit ends the program, taking the images off the screen first when the
+// layer drew them.
+func (m *model) quit() tea.Cmd {
+	if m.direct == nil {
+		return m.quit()
+	}
+	m.quitting = true
+	return tea.Sequence(tea.Raw(m.direct.clear()), tea.Quit)
+}
+
+func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tickMsg:
 		return m, tick() // redraws the status flash and sync indicator
@@ -128,6 +162,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.w, m.h = msg.Width, msg.Height
 		m.ensureChatVisible()
 	case tea.ImageSupportMsg:
+		if m.cellW > 0 { // configured: the terminal's answer is a default it could not improve
+			msg.CellWidth, msg.CellHeight = m.cellW, m.cellH
+		}
 		m.support = msg
 	case backendMsg:
 		m.backendEvent(ipc.Event(msg))
@@ -138,7 +175,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case reconnectedMsg:
 		if msg.err != nil {
 			m.err = msg.err
-			return m, tea.Quit
+			return m, m.quit()
 		}
 		m.setConn(msg.conn)
 		go pump(m.link.prog, msg.conn)
@@ -404,7 +441,7 @@ func (m *model) key(k tea.KeyPressMsg) tea.Cmd {
 	name := k.String()
 	switch name {
 	case "ctrl+c":
-		return tea.Quit
+		return m.quit()
 	case "ctrl+f":
 		m.focus = focusSearch
 		return nil
@@ -426,7 +463,7 @@ func (m *model) keyChats(k string) tea.Cmd {
 	page := m.dims().rows
 	switch k {
 	case "q":
-		return tea.Quit
+		return m.quit()
 	case "/":
 		m.focus = focusSearch
 	case "esc":

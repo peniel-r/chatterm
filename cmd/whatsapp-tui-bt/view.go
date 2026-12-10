@@ -113,7 +113,9 @@ func (m *model) View() tea.View {
 	input := panel([]string{inputLine}, m.w-2, 1, m.focus == focusInput)
 
 	v.Content = strings.Join([]string{m.header(), main, input, m.statusLine()}, "\n")
-	v.Images = images
+	if m.direct == nil { // otherwise the layer draws them
+		v.Images = images
+	}
 	switch m.focus {
 	case focusInput:
 		v.Cursor = tea.NewCursor(1+curX, m.h-3)
@@ -598,4 +600,15 @@ func (m *model) statusLine() string {
 		s += hints("j/k", "move", "/", "search", "g/G", "top/end", "i", "type", "q", "quit")
 	}
 	return pad(s, m.w)
+}
+
+// screenImages are the images the current screen shows: the chat's pictures
+// inside the message pane, none on the QR and too-small screens.
+func (m *model) screenImages() []tea.Image {
+	if m.w < minWidth || m.h < minHeight || m.qr != "" {
+		return nil
+	}
+	d := m.dims()
+	_, images := m.messagePane(d.msgInner, d.rows)
+	return images
 }
