@@ -790,6 +790,9 @@ fn typed_char(k: KeyEvent) -> Option<char> {
 }
 
 #[cfg(test)]
+mod bench;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
