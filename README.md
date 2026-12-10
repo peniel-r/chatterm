@@ -1,14 +1,13 @@
 # WhatsApp TUI
 
 ![Go 1.26](https://img.shields.io/badge/Go-1.26-00ADD8?style=flat-square&logo=go&logoColor=white)
-![Rust](https://img.shields.io/badge/Rust-ratatui-DEA584?style=flat-square&logo=rust&logoColor=white)
 ![whatsmeow](https://img.shields.io/badge/WhatsApp-whatsmeow-25D366?style=flat-square&logo=whatsapp&logoColor=white)
 ![Status](https://img.shields.io/badge/status-alpha-orange?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-blue?style=flat-square)
 
 WhatsApp in your terminal: read and send messages and view images without a browser, Electron or the phone app.
 
-The WhatsApp side is a Go backend built on [whatsmeow](https://github.com/tulir/whatsmeow); the interface is Rust with [ratatui](https://ratatui.rs). `whatsapp-backend` runs in the background and `whatsapp-tui` connects to it over a Unix socket (`backend.sock`, JSON lines, protocol in `internal/ipc`). It links as a device through WhatsApp's multi-device API, so your phone doesn't need to stay online. This is an alpha: core messaging and images work, but expect rough edges. Bug reports are welcome.
+The WhatsApp side is a Go backend built on [whatsmeow](https://github.com/tulir/whatsmeow); the interface is Go with [Bubble Tea](https://github.com/charmbracelet/bubbletea). `whatsapp-backend` runs in the background and `whatsapp-tui` connects to it over a Unix socket (`backend.sock`, JSON lines, protocol in `internal/ipc`). It links as a device through WhatsApp's multi-device API, so your phone doesn't need to stay online. This is an alpha: core messaging and images work, but expect rough edges. Bug reports are welcome.
 
 ## Features
 
@@ -63,7 +62,7 @@ A QR code appears in the app. On your phone, open WhatsApp, go to **Linked Devic
 
 ## Build and run
 
-You need Go 1.26+, gcc (for SQLite) and Rust (cargo). `run.sh` installs them for your distro, builds and starts the app:
+You need Go 1.26+, gcc (for SQLite). `run.sh` installs them for your distro, builds and starts the app:
 
 ```sh
 ./run.sh --install arch   # or debian, fedora, opensuse
@@ -74,10 +73,9 @@ Or by hand:
 
 ```sh
 go build -o whatsapp-backend ./cmd/whatsapp-backend
-cargo build --release --manifest-path tui/Cargo.toml
-cp tui/target/release/whatsapp-tui .
+go build -o whatsapp-tui ./cmd/whatsapp-tui-bt
 ./whatsapp-tui
-go test ./... && cargo test --manifest-path tui/Cargo.toml
+go test ./...
 ```
 
 The app keeps its files in the folder it's started from (the project folder with `run.sh`, `~/.local/share/whatsapp-tui/` with the pacman package):

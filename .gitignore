@@ -10,7 +10,6 @@ media_cache/
 /whatsapp-tui.exe
 /whatsapp-backend
 /whatsapp-backend.exe
-/tui/target/
 *.sock
 *.addr
 /whatsapp-tui-bt
