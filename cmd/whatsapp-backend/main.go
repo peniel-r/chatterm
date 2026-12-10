@@ -77,7 +77,7 @@ func run(debug bool) int {
 		os.Rename(".log", ".log.1")
 	}
 	// Only one backend per data folder: a second one would fight over the session.
-	if c, err := dialBackend(); err == nil {
+	if c, err := ipc.Dial(); err == nil {
 		c.Close()
 		fmt.Fprintln(os.Stderr, "Error: whatsapp-backend is already running in this folder")
 		return exitError
@@ -137,13 +137,13 @@ func run(debug bool) int {
 
 	srv := ipc.NewServer(appState)
 	go srv.Run()
-	ln, err := listenBackend()
+	ln, err := ipc.Listen()
 	if err != nil {
-		return fail(logger, exitError, "Listen on "+ipcTarget+": "+err.Error())
+		return fail(logger, exitError, "Listen on "+ipc.Endpoint+": "+err.Error())
 	}
 	defer func() {
 		ln.Close() // also removes the socket file on unix
-		cleanupBackend()
+		ipc.Cleanup()
 	}()
 	go func() {
 		for {
@@ -157,7 +157,7 @@ func run(debug bool) int {
 			}()
 		}
 	}()
-	logger.Info("Listening on " + ipcTarget)
+	logger.Info("Listening on " + ipc.Endpoint)
 
 	failed := make(chan error, 1)
 	go func() {

@@ -13,3 +13,5 @@ media_cache/
 /tui/target/
 *.sock
 *.addr
+/whatsapp-tui-bt
+/whatsapp-tui-bt.exe
