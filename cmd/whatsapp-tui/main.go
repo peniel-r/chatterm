@@ -1,4 +1,4 @@
-// Command whatsapp-tui-bt is a Bubble Tea + Lip Gloss frontend for
+// Command whatsapp-tui is a Bubble Tea + Lip Gloss frontend for
 // whatsapp-backend: a prototype that speaks the same JSON-lines protocol as
 // the Rust ratatui frontend (internal/ipc), to compare the two.
 package main
@@ -23,7 +23,7 @@ func main() {
 	flag.Usage = func() {
 		fmt.Fprint(flag.CommandLine.Output(), `WhatsApp in your terminal (Bubble Tea prototype frontend).
 
-Usage: whatsapp-tui-bt [--debug] [--stop] [--images <protocol>] [--version] [--help]
+Usage: whatsapp-tui [--debug] [--stop] [--images <protocol>] [--version] [--help]
 
 Connects to whatsapp-backend in the current folder, starting it first if it
 is not running: found next to this program, on PATH, or at $WHATSAPP_BACKEND.
@@ -35,7 +35,7 @@ Options:
 	flag.Parse()
 	switch {
 	case *showVersion:
-		fmt.Println("whatsapp-tui-bt " + version)
+		fmt.Println("whatsapp-tui " + version)
 		return
 	case *stopBackend:
 		if err := stop(); err != nil {

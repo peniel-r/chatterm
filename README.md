@@ -73,7 +73,7 @@ Or by hand:
 
 ```sh
 go build -o whatsapp-backend ./cmd/whatsapp-backend
-go build -o whatsapp-tui ./cmd/whatsapp-tui-bt
+go build -o whatsapp-tui ./cmd/whatsapp-tui
 ./whatsapp-tui
 go test ./...
 ```

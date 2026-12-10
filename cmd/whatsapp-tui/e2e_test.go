@@ -70,7 +70,7 @@ func (s e2eStats) String() string {
 // causes, on the same chat as the Rust frontend's bench_latency (2000
 // messages, 120x40). Skipped unless WA_BENCH is set:
 //
-//	WA_BENCH=1 go test ./cmd/whatsapp-tui-bt -run TestE2ELatency -v -count=1
+//	WA_BENCH=1 go test ./cmd/whatsapp-tui -run TestE2ELatency -v -count=1
 func TestE2ELatency(t *testing.T) {
 	if os.Getenv("WA_BENCH") == "" {
 		t.Skip("benchmark: set WA_BENCH=1")

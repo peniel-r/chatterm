@@ -44,7 +44,7 @@ function Invoke-Build {
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
     Write-Host ":: Building $Binary (Go)..."
-    go build -ldflags "-X main.version=$version" -o $Binary ./cmd/whatsapp-tui-bt
+    go build -ldflags "-X main.version=$version" -o $Binary ./cmd/whatsapp-tui
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
     # A running backend is still the old build: stop it, the app starts the new one.

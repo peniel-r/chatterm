@@ -58,7 +58,7 @@ build() {
     echo ":: Building whatsapp-backend (Go)..."
     go build -ldflags "-X main.version=$version" -o whatsapp-backend ./cmd/whatsapp-backend
     echo ":: Building $BINARY (Go)..."
-    go build -ldflags "-X main.version=$version" -o "$BINARY" ./cmd/whatsapp-tui-bt
+    go build -ldflags "-X main.version=$version" -o "$BINARY" ./cmd/whatsapp-tui
     # A running backend is still the old build: stop it, the app starts the new one.
     stop_backend
     echo ":: Build complete."
