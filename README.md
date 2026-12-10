@@ -62,7 +62,7 @@ A QR code appears in the app. On your phone, open WhatsApp, go to **Linked Devic
 
 ## Build and run
 
-You need Go 1.26+, gcc (for SQLite). `run.sh` installs them for your distro, builds and starts the app:
+You need Go 1.26+ and gcc (for SQLite). `run.sh` installs them for your distro, builds and starts the app:
 
 ```sh
 ./run.sh --install arch   # or debian, fedora, opensuse
@@ -77,6 +77,21 @@ go build -o whatsapp-tui ./cmd/whatsapp-tui
 ./whatsapp-tui
 go test ./...
 ```
+
+## Layout
+
+Everything is Go, in one module:
+
+| Path | Contents |
+|------|----------|
+| `cmd/whatsapp-backend` | Background process: whatsmeow session, message store, IPC server |
+| `cmd/whatsapp-tui` | Bubble Tea + Lip Gloss frontend (model, view, image drawing, backend connection) |
+| `internal/client` | Connects whatsmeow events to the application state; sending, media, receipts, notifications |
+| `internal/db` | SQLite message store |
+| `internal/ipc` | JSON-lines protocol between backend and TUI |
+| `internal/state` | Shared application state |
+| `internal/types` | Types shared by the packages |
+| `packaging` | Arch `PKGBUILD` and systemd unit |
 
 The app keeps its files in the folder it's started from (the project folder with `run.sh`, `~/.local/share/whatsapp-tui/` with the pacman package):
 
