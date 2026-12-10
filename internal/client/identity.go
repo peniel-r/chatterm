@@ -6,19 +6,18 @@ import (
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 
-	"github.com/peniel-r/chatterm/internal/state"
 )
 
 // canonicalJID returns the JID a chat is stored under. WhatsApp addresses
 // people either by phone number or by an anonymous LID ("…@lid"); contact
 // names are stored by phone number, so LIDs are mapped to their phone number
 // whenever whatsmeow knows it. This keeps one chat per person.
-func canonicalJID(s *state.AppState, jid types.JID) types.JID {
+func canonicalJID(w *WhatsApp, jid types.JID) types.JID {
 	jid = jid.ToNonAD()
-	if jid.Server != types.HiddenUserServer || s.Client == nil || s.Client.Store == nil || s.Client.Store.LIDs == nil {
+	if jid.Server != types.HiddenUserServer || w.wa == nil || w.wa.Store == nil || w.wa.Store.LIDs == nil {
 		return jid
 	}
-	pn, err := s.Client.Store.LIDs.GetPNForLID(context.Background(), jid)
+	pn, err := w.wa.Store.LIDs.GetPNForLID(context.Background(), jid)
 	if err != nil || pn.IsEmpty() {
 		return jid
 	}
@@ -27,8 +26,8 @@ func canonicalJID(s *state.AppState, jid types.JID) types.JID {
 
 // withCanonicalChat returns evt with its chat JID canonicalized. The event is
 // copied rather than modified, since other handlers receive the same pointer.
-func withCanonicalChat(s *state.AppState, evt *events.Message) *events.Message {
-	chat := canonicalJID(s, evt.Info.Chat)
+func withCanonicalChat(w *WhatsApp, evt *events.Message) *events.Message {
+	chat := canonicalJID(w, evt.Info.Chat)
 	if chat == evt.Info.Chat {
 		return evt
 	}
@@ -39,15 +38,15 @@ func withCanonicalChat(s *state.AppState, evt *events.Message) *events.Message {
 
 // mergeLIDChats merges every LID chat whose phone number has become known into
 // the phone-number chat of the same person.
-func mergeLIDChats(s *state.AppState) {
-	for _, c := range s.ChatList() {
+func mergeLIDChats(w *WhatsApp) {
+	for _, c := range w.s.ChatList() {
 		jid := jidOf(c.ID)
 		if jid.Server != types.HiddenUserServer {
 			continue
 		}
-		if pn := canonicalJID(s, jid); pn != jid {
-			s.Logger.Info("Merging chat " + jid.String() + " into " + pn.String())
-			s.MergeChatInto(c.ID, chatRef(pn))
+		if pn := canonicalJID(w, jid); pn != jid {
+			w.s.Logger.Info("Merging chat " + jid.String() + " into " + pn.String())
+			w.s.MergeChatInto(c.ID, chatRef(pn))
 		}
 	}
 }

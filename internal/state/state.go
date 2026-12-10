@@ -1,25 +1,30 @@
 package state
 
 import (
-	"context"
 	"sort"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/StarGames2025/Logger"
-	"go.mau.fi/whatsmeow"
-	watypes "go.mau.fi/whatsmeow/types"
 
 	"github.com/peniel-r/chatterm/internal/db"
 	"github.com/peniel-r/chatterm/internal/types"
 )
 
+// ProviderStatus is the connection state of one chat service.
+type ProviderStatus struct {
+	Connected bool
+	// LoggedOut: the service ended this device's session.
+	LoggedOut bool
+	// QR is the code to scan while pairing, "" otherwise.
+	QR string
+}
+
 // AppState holds all shared runtime state that is accessed by both the
-// WhatsApp client event handlers and the TUI. Messages and chats must only be
+// providers' event handlers and the TUI. Messages and chats must only be
 // changed through its methods, which keep memory and the database in sync.
 type AppState struct {
-	Client *whatsmeow.Client
 	DB     *db.Store
 	Logger *Logger.Logger
 
@@ -37,20 +42,15 @@ type AppState struct {
 	// HistoryCh receives one signal per processed history sync batch.
 	HistoryCh chan struct{}
 
-	connected   atomic.Bool
-	loggedOut   atomic.Bool
-	loggedOutCh chan struct{} // closed on logout
-	qr          atomic.Value  // string: QR code to scan while pairing, "" otherwise
+	statusMu sync.RWMutex
+	status   map[string]ProviderStatus // by provider ID
 
 	readReceipts atomic.Bool // send read receipts (blue ticks) when a chat is opened
-
-	contactNames sync.Map // JID string → saved address book name ("" if none)
 }
 
 // New creates a new AppState with the given dependencies.
-func New(client *whatsmeow.Client, store *db.Store, logger *Logger.Logger) *AppState {
+func New(store *db.Store, logger *Logger.Logger) *AppState {
 	s := &AppState{
-		Client:       client,
 		DB:           store,
 		Logger:       logger,
 		chats:        make(map[string]*types.ChatItem),
@@ -58,7 +58,7 @@ func New(client *whatsmeow.Client, store *db.Store, logger *Logger.Logger) *AppS
 		pendingEdits: make(map[pendingKey][]types.MessageVersion),
 		UpdateCh:     make(chan struct{}, 1),
 		HistoryCh:    make(chan struct{}, 8),
-		loggedOutCh:  make(chan struct{}),
+		status:       make(map[string]ProviderStatus),
 	}
 	s.readReceipts.Store(store.Setting("read_receipts", "on") == "on")
 	return s
@@ -79,35 +79,6 @@ func (s *AppState) SetReadReceipts(on bool) {
 	s.DB.SetSetting("read_receipts", v)
 }
 
-// ContactName returns the name the user saved for jid in their address book,
-// or "". LIDs are looked up by their phone number. Results are cached because
-// the TUI asks for every visible message on every render.
-func (s *AppState) ContactName(jid watypes.JID) string {
-	if jid.IsEmpty() || s.Client == nil || s.Client.Store == nil || s.Client.Store.Contacts == nil {
-		return ""
-	}
-	key := jid.String()
-	if name, ok := s.contactNames.Load(key); ok {
-		return name.(string)
-	}
-	ctx := context.Background()
-	jid = jid.ToNonAD()
-	if jid.Server == watypes.HiddenUserServer && s.Client.Store.LIDs != nil {
-		if pn, err := s.Client.Store.LIDs.GetPNForLID(ctx, jid); err == nil && !pn.IsEmpty() {
-			jid = pn.ToNonAD()
-		}
-	}
-	info, _ := s.Client.Store.Contacts.GetContact(ctx, jid)
-	s.contactNames.Store(key, info.FullName)
-	return info.FullName
-}
-
-// ForgetContactNames drops cached contact names after contacts or LID
-// mappings changed.
-func (s *AppState) ForgetContactNames() {
-	s.contactNames.Clear()
-}
-
 // Notify tells the TUI that state has changed. It never blocks.
 func (s *AppState) Notify() {
 	select {
@@ -125,47 +96,38 @@ func (s *AppState) NotifyHistory() {
 	s.Notify()
 }
 
-// SetConnected records the connection state and refreshes the TUI.
-func (s *AppState) SetConnected(c bool) {
-	s.connected.Store(c)
+// Status returns the connection state of a provider; the zero value for one
+// that never reported.
+func (s *AppState) Status(provider string) ProviderStatus {
+	s.statusMu.RLock()
+	defer s.statusMu.RUnlock()
+	return s.status[provider]
+}
+
+// updateStatus changes a provider's status and refreshes the TUI.
+func (s *AppState) updateStatus(provider string, f func(*ProviderStatus)) {
+	s.statusMu.Lock()
+	st := s.status[provider]
+	f(&st)
+	s.status[provider] = st
+	s.statusMu.Unlock()
 	s.Notify()
 }
 
-// SetLoggedOut records that WhatsApp ended this device's session (whatsmeow
-// has already deleted it) and refreshes the TUI.
-func (s *AppState) SetLoggedOut() {
-	if !s.loggedOut.Swap(true) {
-		close(s.loggedOutCh)
-	}
-	s.SetConnected(false)
+// SetConnected records whether a provider is connected.
+func (s *AppState) SetConnected(provider string, c bool) {
+	s.updateStatus(provider, func(st *ProviderStatus) { st.Connected = c })
 }
 
-// LoggedOutCh is closed when the session ends.
-func (s *AppState) LoggedOutCh() <-chan struct{} {
-	return s.loggedOutCh
+// SetLoggedOut records that the service ended a provider's session (the
+// provider has already deleted it).
+func (s *AppState) SetLoggedOut(provider string) {
+	s.updateStatus(provider, func(st *ProviderStatus) { st.Connected, st.LoggedOut = false, true })
 }
 
-// SetQR sets the QR code to show for pairing ("" when not pairing) and
-// refreshes the TUI.
-func (s *AppState) SetQR(text string) {
-	s.qr.Store(text)
-	s.Notify()
-}
-
-// QR returns the QR code to show for pairing, or "".
-func (s *AppState) QR() string {
-	qr, _ := s.qr.Load().(string)
-	return qr
-}
-
-// LoggedOut reports whether the session was ended from the phone or by WhatsApp.
-func (s *AppState) LoggedOut() bool {
-	return s.loggedOut.Load()
-}
-
-// Connected reports whether the client is currently connected.
-func (s *AppState) Connected() bool {
-	return s.connected.Load()
+// SetQR sets the QR code a provider shows for pairing ("" when not pairing).
+func (s *AppState) SetQR(provider, text string) {
+	s.updateStatus(provider, func(st *ProviderStatus) { st.QR = text })
 }
 
 // ── Messages ──────────────────────────────────────────────────────────────────

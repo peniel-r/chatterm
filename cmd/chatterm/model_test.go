@@ -17,6 +17,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/peniel-r/chatterm/internal/ipc"
+	"github.com/peniel-r/chatterm/internal/provider"
 )
 
 // sink is a backend connection that records what the model writes.
@@ -92,7 +93,7 @@ func writePNG(t *testing.T, w, h int) string {
 
 // openChat selects the first chat with msgs in it.
 func openChat(m *model, msgs []ipc.Message) {
-	send(m, ipc.Event{Type: "chats", Connected: true, Chats: []ipc.Chat{chat("1", "Alice", 3), chat("2", "Bob 🎉", 0)}})
+	send(m, ipc.Event{Type: "chats", Providers: online, Chats: []ipc.Chat{chat("1", "Alice", 3), chat("2", "Bob 🎉", 0)}})
 	send(m, ipc.Event{Type: "messages", Chat: "1", Messages: msgs})
 }
 
@@ -367,7 +368,7 @@ func TestPasteBecomesOneLine(t *testing.T) {
 
 func TestQRScreen(t *testing.T) {
 	m, _ := newTestModel(80, 24)
-	send(m, ipc.Event{Type: "chats", QR: "█▀█\n▀▀▀"})
+	send(m, ipc.Event{Type: "chats", Providers: []ipc.ProviderInfo{{ID: "wa", Name: "WhatsApp", PairingHelp: "Scan it:", QR: "█▀█\n▀▀▀"}}})
 	if got := ansi.Strip(m.View().Content); !strings.Contains(got, "Link this device") || !strings.Contains(got, "█▀█") {
 		t.Fatalf("qr view:\n%s", got)
 	}
@@ -419,4 +420,73 @@ func BenchmarkViewNewMessage(b *testing.B) {
 		send(m, ipc.Event{Type: "messages", Chat: "1", Messages: msgs})
 		_ = m.View()
 	}
+}
+
+// online is one connected service, which supports everything.
+var online = []ipc.ProviderInfo{{ID: "wa", Name: "WhatsApp", Connected: true,
+	Capabilities: provider.Capabilities{Reply: true, React: true, Edit: true, Files: true, ReadReceipts: true, Pin: true}}}
+
+// A service that can only send text: the TUI refuses the rest itself, naming
+// the service, and sends nothing to the backend.
+func TestFeaturesTheServiceLacksAreRefused(t *testing.T) {
+	m, out := newTestModel(100, 30)
+	plain := []ipc.ProviderInfo{{ID: "plain", Name: "Plain", Connected: true}}
+	send(m, ipc.Event{Type: "chats", Providers: plain, Chats: []ipc.Chat{{ID: "plain:1", Provider: "plain", Name: "Room", Search: "room"}}})
+	send(m, ipc.Event{Type: "messages", Chat: "plain:1", Messages: []ipc.Message{msg("a", true, "mine")}})
+	m.focus = focusMessages
+	press(m, tea.KeyPressMsg{Code: 'k', Text: "k"}) // select the message
+
+	for _, k := range []string{"e", "r", "+"} {
+		m.status = ""
+		press(m, tea.KeyPressMsg{Code: rune(k[0]), Text: k})
+		if !strings.HasPrefix(m.status, "Plain does not support") || m.focus != focusMessages {
+			t.Errorf("%q: status %q, focus %v; want a refusal and no input mode", k, m.status, m.focus)
+		}
+	}
+
+	m.focus = focusInput
+	m.input = []rune("/file /tmp/x")
+	m.submit()
+	if !strings.HasPrefix(m.status, "Plain does not support sending files") {
+		t.Errorf("status after /file = %q", m.status)
+	}
+	if reqs := actions(out.requests(t)); len(reqs) != 0 {
+		t.Fatalf("refused features must not reach the backend: %+v", reqs)
+	}
+
+	// Plain text still goes out.
+	m.input = []rune("hello")
+	m.submit()
+	if reqs := actions(out.requests(t)); len(reqs) != 1 || reqs[0].Cmd != "send" || reqs[0].Chat != "plain:1" {
+		t.Fatalf("requests = %+v", reqs)
+	}
+}
+
+// With several services the header shows each, and names the ones that are down.
+func TestHeaderShowsEveryService(t *testing.T) {
+	m, _ := newTestModel(100, 24)
+	send(m, ipc.Event{Type: "chats", Providers: []ipc.ProviderInfo{
+		{ID: "wa", Name: "WhatsApp", Connected: true},
+		{ID: "teams", Name: "Teams", LoggedOut: true},
+	}})
+	got := ansi.Strip(strings.SplitN(m.View().Content, "\n", 2)[0])
+	for _, want := range []string{"WhatsApp", "Teams", "Teams: logged out: restart to link again"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("header %q lacks %q", got, want)
+		}
+	}
+	if strings.Contains(got, "WhatsApp:") {
+		t.Errorf("an online service is not listed as a problem: %q", got)
+	}
+}
+
+// actions drops the requests that only refresh the screen.
+func actions(reqs []ipc.Request) []ipc.Request {
+	var out []ipc.Request
+	for _, r := range reqs {
+		if r.Cmd != "chats" && r.Cmd != "messages" {
+			out = append(out, r)
+		}
+	}
+	return out
 }

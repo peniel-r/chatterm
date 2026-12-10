@@ -15,12 +15,13 @@ import (
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 
+	"github.com/peniel-r/chatterm/internal/provider"
 	"github.com/peniel-r/chatterm/internal/state"
 	apptypes "github.com/peniel-r/chatterm/internal/types"
 )
 
-// NewEventHandler returns a whatsmeow event handler wired to the given state.
-func NewEventHandler(s *state.AppState) func(interface{}) {
+// eventHandler returns a whatsmeow event handler wired to the given state.
+func eventHandler(w *WhatsApp) func(interface{}) {
 	// Messages missed while offline are replayed after connecting; they must
 	// not pop up as desktop notifications.
 	var catchingUp atomic.Bool
@@ -28,48 +29,48 @@ func NewEventHandler(s *state.AppState) func(interface{}) {
 	return func(rawEvt interface{}) {
 		switch evt := rawEvt.(type) {
 		case *events.Message:
-			s.Logger.Debug("Received message event from " + evt.Info.Chat.String())
-			if msg := handleLiveMessage(s, evt); msg != nil && !catchingUp.Load() {
-				notifyDesktop(s, evt.Info.Chat, *msg)
+			w.s.Logger.Debug("Received message event from " + evt.Info.Chat.String())
+			if msg := handleLiveMessage(w, evt); msg != nil && !catchingUp.Load() {
+				notifyDesktop(w, evt.Info.Chat, *msg)
 			}
-			s.Notify()
+			w.s.Notify()
 		case *events.OfflineSyncCompleted:
-			s.Logger.Info(fmt.Sprintf("Offline sync completed (%d events)", evt.Count))
+			w.s.Logger.Info(fmt.Sprintf("Offline sync completed (%d events)", evt.Count))
 			catchingUp.Store(false)
 		case *events.HistorySync:
-			s.Logger.Info(fmt.Sprintf("Received history sync with %d conversations", len(evt.Data.GetConversations())))
-			handleHistorySync(s, evt)
-			s.NotifyHistory()
+			w.s.Logger.Info(fmt.Sprintf("Received history sync with %d conversations", len(evt.Data.GetConversations())))
+			handleHistorySync(w, evt)
+			w.s.NotifyHistory()
 		case *events.DeleteForMe:
 			// "Delete for me" on another device: keep the message, show it as deleted.
-			key := chatKey(canonicalJID(s, evt.ChatJID))
-			if s.MarkDeleted(key, evt.MessageID, evt.Timestamp) {
-				s.Logger.Info("Message " + evt.MessageID + " in " + key + " was deleted for me")
-				s.Notify()
+			key := chatKey(canonicalJID(w, evt.ChatJID))
+			if w.s.MarkDeleted(key, evt.MessageID, evt.Timestamp) {
+				w.s.Logger.Info("Message " + evt.MessageID + " in " + key + " was deleted for me")
+				w.s.Notify()
 			}
 		case *events.Contact:
 			// A contact was saved or renamed in the address book.
-			s.ForgetContactNames()
+			w.forgetContactNames()
 			if name := evt.Action.GetFullName(); name != "" {
-				s.SetChatName(chatKey(canonicalJID(s, evt.JID)), name)
+				w.s.SetChatName(chatKey(canonicalJID(w, evt.JID)), name)
 			}
-			s.Notify()
+			w.s.Notify()
 		case *events.Pin:
-			jid := canonicalJID(s, evt.JID)
-			if s.SetPinned(chatRef(jid), evt.Action.GetPinned(), evt.Timestamp) {
-				s.Logger.Info(fmt.Sprintf("Chat %s pinned: %v", jid, evt.Action.GetPinned()))
-				s.Notify()
+			jid := canonicalJID(w, evt.JID)
+			if w.s.SetPinned(chatRef(jid), evt.Action.GetPinned(), evt.Timestamp) {
+				w.s.Logger.Info(fmt.Sprintf("Chat %s pinned: %v", jid, evt.Action.GetPinned()))
+				w.s.Notify()
 			}
 		case *events.Connected:
-			s.Logger.Info("Connected to WhatsApp")
-			s.SetConnected(true)
+			w.s.Logger.Info("Connected to WhatsApp")
+			w.s.SetConnected(provider.WhatsApp, true)
 		case *events.Disconnected:
-			s.Logger.Warning("Disconnected from WhatsApp")
+			w.s.Logger.Warning("Disconnected from WhatsApp")
 			catchingUp.Store(true)
-			s.SetConnected(false)
+			w.s.SetConnected(provider.WhatsApp, false)
 		case *events.LoggedOut:
-			s.Logger.Warning("Logged out from WhatsApp, session deleted: " + evt.Reason.String())
-			s.SetLoggedOut()
+			w.s.Logger.Warning("Logged out from WhatsApp, session deleted: " + evt.Reason.String())
+			w.endSession()
 		}
 	}
 }
@@ -78,32 +79,32 @@ func NewEventHandler(s *state.AppState) func(interface{}) {
 
 // handleLiveMessage stores the message and returns it if it is a new incoming
 // one worth a notification.
-func handleLiveMessage(s *state.AppState, evt *events.Message) *apptypes.Message {
+func handleLiveMessage(w *WhatsApp, evt *events.Message) *apptypes.Message {
 	raw := evt
-	evt = withCanonicalChat(s, evt)
+	evt = withCanonicalChat(w, evt)
 	chatJID := evt.Info.Chat
-	if applySecretEdit(s, raw, chatKey(chatJID)) || applyProtocolMessage(s, evt) {
+	if applySecretEdit(w, raw, chatKey(chatJID)) || applyProtocolMessage(w, evt) {
 		return nil
 	}
-	msg, isNew := storeMessage(s, evt)
+	msg, isNew := storeMessage(w, evt)
 	if msg == nil {
-		s.Logger.Debug("Skipping message without displayable content from " + chatJID.String())
+		w.s.Logger.Debug("Skipping message without displayable content from " + chatJID.String())
 		return nil
 	}
-	s.Logger.Debug("New message in " + chatJID.String() + " from " + msg.Sender + ": " + truncateLog(msg.Content, 80))
+	w.s.Logger.Debug("New message in " + chatJID.String() + " from " + msg.Sender + ": " + truncateLog(msg.Content, 80))
 
 	update := state.ChatUpdate{Ref: chatRef(chatJID), LastMsg: preview(*msg), LastTime: msg.Timestamp}
 	if isNew && !msg.FromMe {
 		update.Unread = 1
 	}
-	if _, known := s.Chat(chatKey(chatJID)); !known {
-		update.Name = initialChatName(s, chatJID, evt)
+	if _, known := w.s.Chat(chatKey(chatJID)); !known {
+		update.Name = initialChatName(w, chatJID, evt)
 	}
 	// In DMs the push name of the other side is a better name than a number.
 	if chatJID.Server != types.GroupServer && !msg.FromMe && evt.Info.PushName != "" && !state.IsNumeric(evt.Info.PushName) {
 		update.Name = evt.Info.PushName
 	}
-	s.UpdateChat(update)
+	w.s.UpdateChat(update)
 	if isNew && !msg.FromMe {
 		return msg
 	}
@@ -111,24 +112,24 @@ func handleLiveMessage(s *state.AppState, evt *events.Message) *apptypes.Message
 }
 
 // initialChatName picks a name for a chat seen for the first time.
-func initialChatName(s *state.AppState, chatJID types.JID, evt *events.Message) string {
+func initialChatName(w *WhatsApp, chatJID types.JID, evt *events.Message) string {
 	if chatJID.Server == types.GroupServer {
 		// The push name belongs to the sender, not the group: look the group
 		// up in the background so the event handler is not blocked.
 		go func() {
-			info, err := s.Client.GetGroupInfo(context.Background(), chatJID)
+			info, err := w.wa.GetGroupInfo(context.Background(), chatJID)
 			if err != nil {
-				s.Logger.Warning("Failed to fetch group info for " + chatJID.String() + ": " + err.Error())
+				w.s.Logger.Warning("Failed to fetch group info for " + chatJID.String() + ": " + err.Error())
 				return
 			}
 			if info.Name != "" {
-				s.SetChatName(chatKey(chatJID), info.Name)
-				s.Notify()
+				w.s.SetChatName(chatKey(chatJID), info.Name)
+				w.s.Notify()
 			}
 		}()
 		return ""
 	}
-	if name := resolveContactName(s, context.Background(), chatJID); name != "" {
+	if name := resolveContactName(w, context.Background(), chatJID); name != "" {
 		return name
 	}
 	if !evt.Info.IsFromMe {
@@ -139,14 +140,14 @@ func initialChatName(s *state.AppState, chatJID types.JID, evt *events.Message) 
 
 // applyProtocolMessage handles edits, revokes and reactions. It reports
 // whether evt was one of them (which never show up as a message of their own).
-func applyProtocolMessage(s *state.AppState, evt *events.Message) bool {
+func applyProtocolMessage(w *WhatsApp, evt *events.Message) bool {
 	key := chatKey(evt.Info.Chat)
 	if rm := unwrapMessage(evt.Message).GetReactionMessage(); rm != nil {
 		who := "me"
 		if !evt.Info.IsFromMe {
 			who = evt.Info.Sender.ToNonAD().String()
 		}
-		s.SetReaction(key, rm.GetKey().GetID(), who, rm.GetText())
+		w.s.SetReaction(key, rm.GetKey().GetID(), who, rm.GetText())
 		return true
 	}
 	pm := unwrapMessage(evt.Message).GetProtocolMessage()
@@ -156,23 +157,23 @@ func applyProtocolMessage(s *state.AppState, evt *events.Message) bool {
 	target := pm.GetKey().GetID()
 	switch pm.GetType() {
 	case waE2E.ProtocolMessage_REVOKE:
-		s.Logger.Info("Message " + target + " in " + key + " was deleted")
-		s.RevokeMessage(key, revokePlaceholder(s, evt, target), evt.Info.Timestamp)
+		w.s.Logger.Info("Message " + target + " in " + key + " was deleted")
+		w.s.RevokeMessage(key, revokePlaceholder(w, evt, target), evt.Info.Timestamp)
 	case waE2E.ProtocolMessage_MESSAGE_EDIT:
 		content := extractMsgContent(pm.GetEditedMessage())
-		s.Logger.Info("Message " + target + " in " + key + " was edited: " + truncateLog(content, 80))
-		s.EditMessage(key, target, content, evt.Info.Timestamp)
+		w.s.Logger.Info("Message " + target + " in " + key + " was edited: " + truncateLog(content, 80))
+		w.s.EditMessage(key, target, content, evt.Info.Timestamp)
 	}
 	return true
 }
 
 // decryptSecret decrypts a message encrypted with another message's secret;
 // tests replace it.
-var decryptSecret = func(s *state.AppState, evt *events.Message) (*waE2E.Message, error) {
-	if s.Client == nil {
+var decryptSecret = func(w *WhatsApp, evt *events.Message) (*waE2E.Message, error) {
+	if w.wa == nil {
 		return nil, fmt.Errorf("not connected")
 	}
-	return s.Client.DecryptSecretEncryptedMessage(context.Background(), evt)
+	return w.wa.DecryptSecretEncryptedMessage(context.Background(), evt)
 }
 
 // applySecretEdit applies an edit sent encrypted with the original message's
@@ -180,7 +181,7 @@ var decryptSecret = func(s *state.AppState, evt *events.Message) (*waE2E.Message
 // received, since whatsmeow keeps the secret under it; key is the chat's key
 // in the state. It reports whether evt was secret-encrypted (such messages
 // never show up as a message of their own).
-func applySecretEdit(s *state.AppState, evt *events.Message, key string) bool {
+func applySecretEdit(w *WhatsApp, evt *events.Message, key string) bool {
 	enc := unwrapMessage(evt.Message).GetSecretEncryptedMessage()
 	if enc == nil {
 		return false
@@ -189,9 +190,9 @@ func applySecretEdit(s *state.AppState, evt *events.Message, key string) bool {
 		return true // poll and event edits are not shown
 	}
 	target := enc.GetTargetMessageKey().GetID()
-	dec, err := decryptSecret(s, evt)
+	dec, err := decryptSecret(w, evt)
 	if err != nil {
-		s.Logger.Warning("Failed to decrypt edit of message " + target + " in " + key + ": " + err.Error())
+		w.s.Logger.Warning("Failed to decrypt edit of message " + target + " in " + key + ": " + err.Error())
 		return true
 	}
 	// The plaintext is the new content, possibly still in an edit protocol message.
@@ -199,15 +200,15 @@ func applySecretEdit(s *state.AppState, evt *events.Message, key string) bool {
 	if pm := unwrapMessage(dec).GetProtocolMessage(); pm.GetType() == waE2E.ProtocolMessage_MESSAGE_EDIT {
 		content = extractMsgContent(pm.GetEditedMessage())
 	}
-	s.Logger.Info("Message " + target + " in " + key + " was edited (encrypted)")
-	s.EditMessage(key, target, content, evt.Info.Timestamp)
+	w.s.Logger.Info("Message " + target + " in " + key + " was edited (encrypted)")
+	w.s.EditMessage(key, target, content, evt.Info.Timestamp)
 	return true
 }
 
 // revokePlaceholder builds the stand-in shown when a message we never received
 // is deleted. The original sender is taken from the revoke key, since group
 // admins can delete other people's messages.
-func revokePlaceholder(s *state.AppState, evt *events.Message, target string) apptypes.Message {
+func revokePlaceholder(w *WhatsApp, evt *events.Message, target string) apptypes.Message {
 	key := unwrapMessage(evt.Message).GetProtocolMessage().GetKey()
 	m := apptypes.Message{
 		ID:        target,
@@ -224,8 +225,8 @@ func revokePlaceholder(s *state.AppState, evt *events.Message, target string) ap
 	}
 	if m.FromMe {
 		m.Sender = "You"
-		if s.Client.Store.ID != nil {
-			m.SenderID = senderID(s.Client.Store.ID.ToNonAD())
+		if w.wa.Store.ID != nil {
+			m.SenderID = senderID(w.wa.Store.ID.ToNonAD())
 		}
 	}
 	return m
@@ -233,17 +234,17 @@ func revokePlaceholder(s *state.AppState, evt *events.Message, target string) ap
 
 // storeMessage stores a regular message (and queues its image download). It
 // returns nil if the message has nothing to display.
-func storeMessage(s *state.AppState, evt *events.Message) (*apptypes.Message, bool) {
+func storeMessage(w *WhatsApp, evt *events.Message) (*apptypes.Message, bool) {
 	msg := extractMessage(evt)
 	if msg == nil {
 		return nil, false
 	}
-	msg.Quote = quoteOf(s, evt)
+	msg.Quote = quoteOf(w, evt)
 	key := chatKey(evt.Info.Chat)
-	stored, isNew := s.AddMessage(key, *msg)
+	stored, isNew := w.s.AddMessage(key, *msg)
 	if stored.ImagePath == "" {
 		if img := getImageMessage(evt.Message); img != nil {
-			queueImageDownload(s, key, msg.ID, img)
+			queueImageDownload(w, key, msg.ID, img)
 		}
 	}
 	return &stored, isNew
@@ -251,7 +252,7 @@ func storeMessage(s *state.AppState, evt *events.Message) (*apptypes.Message, bo
 
 // ── History sync ──────────────────────────────────────────────────────────────
 
-func handleHistorySync(s *state.AppState, evt *events.HistorySync) {
+func handleHistorySync(w *WhatsApp, evt *events.HistorySync) {
 	// Push names delivered with this batch, used as fallback when the contact
 	// store is not yet populated.
 	pushNames := make(map[string]string, len(evt.Data.GetPushnames()))
@@ -267,41 +268,41 @@ func handleHistorySync(s *state.AppState, evt *events.HistorySync) {
 	}
 
 	for _, conv := range evt.Data.GetConversations() {
-		processHistoryConversation(s, conv, pushNames)
+		processHistoryConversation(w, conv, pushNames)
 	}
 
 	// The batch may have taught whatsmeow new LID → phone number mappings.
-	mergeLIDChats(s)
-	s.ForgetContactNames()
+	mergeLIDChats(w)
+	w.forgetContactNames()
 
 	// Chats without a real name may be resolvable now that the contact store
 	// and message history have more data.
-	for _, c := range s.ChatList() {
+	for _, c := range w.s.ChatList() {
 		if c.IsGroup || state.HasRealName(c) {
 			continue
 		}
-		name := resolveContactName(s, context.Background(), jidOf(c.ID))
+		name := resolveContactName(w, context.Background(), jidOf(c.ID))
 		if name == "" {
 			name = pushNames[c.Handle]
 		}
-		s.SetChatName(c.ID, name)
+		w.s.SetChatName(c.ID, name)
 	}
 }
 
-func processHistoryConversation(s *state.AppState, conv *waHistorySync.Conversation, pushNames map[string]string) {
+func processHistoryConversation(w *WhatsApp, conv *waHistorySync.Conversation, pushNames map[string]string) {
 	origJID, err := types.ParseJID(conv.GetID())
 	if err != nil {
-		s.Logger.Warning("Failed to parse history conversation JID: " + conv.GetID())
+		w.s.Logger.Warning("Failed to parse history conversation JID: " + conv.GetID())
 		return
 	}
-	jid := canonicalJID(s, origJID)
+	jid := canonicalJID(w, origJID)
 	if jid.Server == types.HiddenUserServer {
 		if pn, err := types.ParseJID(conv.GetPnJID()); err == nil && !pn.IsEmpty() {
 			jid = pn.ToNonAD()
 		}
 	}
 	if jid != origJID {
-		s.MergeChatInto(chatKey(origJID), chatRef(jid)) // chat may exist from an earlier sync
+		w.s.MergeChatInto(chatKey(origJID), chatRef(jid)) // chat may exist from an earlier sync
 	}
 	key := chatKey(jid)
 	isGroup := jid.Server == types.GroupServer
@@ -321,7 +322,7 @@ func processHistoryConversation(s *state.AppState, conv *waHistorySync.Conversat
 		if wmi == nil {
 			continue
 		}
-		msg := handleHistoryMessage(s, jid, wmi)
+		msg := handleHistoryMessage(w, jid, wmi)
 		if msg == nil {
 			continue
 		}
@@ -333,13 +334,13 @@ func processHistoryConversation(s *state.AppState, conv *waHistorySync.Conversat
 			lastIncomingName = msg.Sender
 		}
 	}
-	s.Logger.Debug(fmt.Sprintf("History: %d messages for %s", count, key))
+	w.s.Logger.Debug(fmt.Sprintf("History: %d messages for %s", count, key))
 
 	// Name priority: saved contact name > conversation name > sender push name
 	// from the history > push name map of this batch.
 	name := firstNonEmpty(conv.GetName(), conv.GetDisplayName())
 	if !isGroup {
-		if resolved := resolveContactName(s, context.Background(), jid); resolved != "" {
+		if resolved := resolveContactName(w, context.Background(), jid); resolved != "" {
 			name = resolved
 		}
 		for _, candidate := range []string{lastIncomingName, pushNames[jid.User], pushNames[origJID.User], conv.GetUsername()} {
@@ -362,16 +363,16 @@ func processHistoryConversation(s *state.AppState, conv *waHistorySync.Conversat
 			update.LastTime = t
 		}
 	}
-	s.UpdateChat(update)
+	w.s.UpdateChat(update)
 	if pinned := conv.GetPinned(); pinned > 0 {
-		s.SetPinned(chatRef(jid), true, timeFromUnix(uint64(pinned)))
+		w.s.SetPinned(chatRef(jid), true, timeFromUnix(uint64(pinned)))
 	}
 }
 
 // handleHistoryMessage stores one history message, or applies it if it is an
 // edit or revoke. It returns the stored message, or nil if nothing new is
 // displayed for it.
-func handleHistoryMessage(s *state.AppState, chatJID types.JID, wmi *waWeb.WebMessageInfo) *apptypes.Message {
+func handleHistoryMessage(w *WhatsApp, chatJID types.JID, wmi *waWeb.WebMessageInfo) *apptypes.Message {
 	key := chatKey(chatJID)
 
 	// A message deleted before the sync arrives as a bare stub.
@@ -394,28 +395,28 @@ func handleHistoryMessage(s *state.AppState, chatJID types.JID, wmi *waWeb.WebMe
 		} else if placeholder.Sender == "" {
 			placeholder.Sender = sender.User
 		}
-		s.RevokeMessage(key, placeholder, placeholder.Timestamp)
+		w.s.RevokeMessage(key, placeholder, placeholder.Timestamp)
 		return nil
 	}
 	if wmi.GetMessage() == nil {
 		return nil
 	}
 
-	evt, err := s.Client.ParseWebMessage(chatJID, wmi)
+	evt, err := w.wa.ParseWebMessage(chatJID, wmi)
 	if err != nil {
-		s.Logger.Debug("Skipping history message: " + err.Error())
+		w.s.Logger.Debug("Skipping history message: " + err.Error())
 		return nil
 	}
 	// ParseWebMessage resolves edits to their target: the event then carries
 	// the target's ID and the new content.
 	if evt.Info.ID != wmi.GetKey().GetID() {
-		s.EditMessage(key, evt.Info.ID, extractMsgContent(evt.Message), evt.Info.Timestamp)
+		w.s.EditMessage(key, evt.Info.ID, extractMsgContent(evt.Message), evt.Info.Timestamp)
 		return nil
 	}
-	if applySecretEdit(s, evt, key) || applyProtocolMessage(s, evt) {
+	if applySecretEdit(w, evt, key) || applyProtocolMessage(w, evt) {
 		return nil
 	}
-	msg, _ := storeMessage(s, evt)
+	msg, _ := storeMessage(w, evt)
 	// History carries reactions on the message instead of as messages.
 	for _, r := range wmi.GetReactions() {
 		who := "me"
@@ -425,7 +426,7 @@ func handleHistoryMessage(s *state.AppState, chatJID types.JID, wmi *waWeb.WebMe
 				who = jid.ToNonAD().String()
 			}
 		}
-		s.SetReaction(key, evt.Info.ID, who, r.GetText())
+		w.s.SetReaction(key, evt.Info.ID, who, r.GetText())
 	}
 	return msg
 }

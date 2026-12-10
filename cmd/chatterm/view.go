@@ -97,8 +97,8 @@ func (m *model) View() tea.View {
 		v.Content = fmt.Sprintf("Terminal too small (%dx%d). Please resize.", m.w, m.h)
 		return v
 	}
-	if m.qr != "" {
-		v.Content = m.qrView()
+	if p, ok := m.pairing(); ok {
+		v.Content = m.qrView(p)
 		return v
 	}
 
@@ -125,29 +125,41 @@ func (m *model) View() tea.View {
 	return v
 }
 
-func (m *model) qrView() string {
+func (m *model) qrView(p ipc.ProviderInfo) string {
 	var b strings.Builder
-	b.WriteString(sTitle.Render("Link this device") + "\n\n")
-	b.WriteString("On your phone open WhatsApp → Linked Devices → Link a Device and scan:\n\n")
-	b.WriteString(m.qr)
+	b.WriteString(sTitle.Render("Link this device to "+p.Name) + "\n\n")
+	b.WriteString(p.PairingHelp + "\n\n")
+	b.WriteString(p.QR)
 	b.WriteString("\n" + sHint.Render("q to quit"))
 	return lipgloss.Place(m.w, m.h, lipgloss.Center, lipgloss.Center, b.String())
 }
 
 func (m *model) header() string {
 	bg := lipgloss.NewStyle().Background(cTheirBg)
+	// One " ◉ Name" per service, green while it is online. On the right,
+	// what is wrong, or "online" if nothing is.
+	left, leftWidth := "", 0
+	var problems []string
+	for _, p := range m.providers {
+		color := cGreen
+		if p.LoggedOut || !p.Connected {
+			color = cDeleted
+			problems = append(problems, serviceStatus(p, len(m.providers) > 1))
+		}
+		name := " ◉ " + p.Name
+		left += bg.Foreground(color).Bold(true).Render(name)
+		leftWidth += width(name)
+	}
 	right, color := " ● online ", cGreen
 	switch {
-	case m.loggedOut:
-		right, color = " ● logged out: restart to link again ", cDeleted
-	case !m.connected:
+	case len(m.providers) == 0:
+		left, leftWidth = bg.Foreground(cGreen).Bold(true).Render(" ◉ Chatterm"), width(" ◉ Chatterm")
 		right, color = " ● offline ", cDeleted
+	case len(problems) > 0:
+		right, color = " ● "+strings.Join(problems, ", ")+" ", cDeleted
 	}
-	left := " ◉ WhatsApp"
-	gap := max(m.w-width(left)-width(right), 0)
-	return bg.Foreground(cGreen).Bold(true).Render(left) +
-		bg.Render(strings.Repeat(" ", gap)) +
-		bg.Foreground(color).Render(right)
+	gap := max(m.w-leftWidth-width(right), 0)
+	return left + bg.Render(strings.Repeat(" ", gap)) + bg.Foreground(color).Render(right)
 }
 
 // ── Chat list ─────────────────────────────────────────────────────────────
@@ -605,10 +617,23 @@ func (m *model) statusLine() string {
 // screenImages are the images the current screen shows: the chat's pictures
 // inside the message pane, none on the QR and too-small screens.
 func (m *model) screenImages() []tea.Image {
-	if m.w < minWidth || m.h < minHeight || m.qr != "" {
+	if m.w < minWidth || m.h < minHeight || m.hasQR() {
 		return nil
 	}
 	d := m.dims()
 	_, images := m.messagePane(d.msgInner, d.rows)
 	return images
+}
+
+// serviceStatus says what is wrong with a service that is not online; named
+// puts its name in front, for headers that show several.
+func serviceStatus(p ipc.ProviderInfo, named bool) string {
+	s := "offline"
+	if p.LoggedOut {
+		s = "logged out: restart to link again"
+	}
+	if named {
+		return p.Name + ": " + s
+	}
+	return s
 }

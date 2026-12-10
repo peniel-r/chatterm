@@ -23,7 +23,7 @@ func TestServe(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(logger.Close)
-	s := state.New(nil, nil, logger)
+	s := state.New(nil, logger)
 	chat := provider.Key(provider.WhatsApp, "491701234567@s.whatsapp.net")
 	ref := apptypes.ChatRef{ID: chat, Handle: "491701234567"}
 	t0 := time.Date(2026, 5, 6, 9, 0, 0, 0, time.Local)
@@ -32,7 +32,7 @@ func TestServe(t *testing.T) {
 		Reactions: map[string]string{"a": "👍", "b": "👍", "c": "❤️"}})
 
 	reg := provider.NewRegistry()
-	reg.Register(client.NewProvider(s))
+	reg.Register(client.New(s, nil))
 	srv := NewServer(s, reg)
 	go srv.Run()
 	inR, inW := io.Pipe()
@@ -90,14 +90,14 @@ func TestServe(t *testing.T) {
 	// Read concurrently: pipes are unbuffered and broadcast writes to the frontends one by one.
 	got := make(chan string, 1)
 	go func() { second.Scan(); got <- second.Text() }()
-	s.SetQR("QR")
+	s.SetQR("wa", "QR")
 	next("update")
 	if text := <-got; !strings.Contains(text, `"update"`) {
 		t.Fatalf("second frontend got %q, want an update", text)
 	}
 	send(Request{Cmd: "chats"})
-	if e = next("chats"); e.QR != "QR" {
-		t.Fatalf("qr = %q", e.QR)
+	if e = next("chats"); len(e.Providers) != 1 || e.Providers[0].QR != "QR" || e.Providers[0].PairingHelp == "" {
+		t.Fatalf("providers = %+v, want the QR of the WhatsApp provider", e.Providers)
 	}
 
 	send(Request{Cmd: "shutdown"})
@@ -116,8 +116,9 @@ type fakeService struct {
 	sent              chan string
 }
 
-func (f *fakeService) ID() string   { return "fake" }
-func (f *fakeService) Name() string { return "Fake" }
+func (f *fakeService) ID() string          { return "fake" }
+func (f *fakeService) Name() string        { return "Fake" }
+func (f *fakeService) PairingHelp() string { return "" }
 func (f *fakeService) Capabilities() provider.Capabilities {
 	return provider.Capabilities{}
 }
@@ -136,10 +137,10 @@ func TestRoutingAndCapabilities(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(logger.Close)
-	s := state.New(nil, nil, logger)
+	s := state.New(nil, logger)
 	svc := &fakeService{sent: make(chan string, 1)}
 	reg := provider.NewRegistry()
-	reg.Register(client.NewProvider(s))
+	reg.Register(client.New(s, nil))
 	reg.Register(svc)
 	s.UpdateChat(state.ChatUpdate{Ref: apptypes.ChatRef{ID: "fake:room:1", Handle: "room"}, Name: "Room", LastTime: time.Now()})
 	s.UpdateChat(state.ChatUpdate{Ref: apptypes.ChatRef{ID: "gone:x", Handle: "x"}, Name: "Orphan", LastTime: time.Now()})

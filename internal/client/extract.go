@@ -8,7 +8,6 @@ import (
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 
-	"github.com/peniel-r/chatterm/internal/state"
 	apptypes "github.com/peniel-r/chatterm/internal/types"
 )
 
@@ -127,26 +126,26 @@ func contextInfo(m *waE2E.Message) *waE2E.ContextInfo {
 }
 
 // quoteOf returns the "Sender: text" line of the message evt replies to, or "".
-func quoteOf(s *state.AppState, evt *events.Message) string {
+func quoteOf(w *WhatsApp, evt *events.Message) string {
 	ci := contextInfo(evt.Message)
 	text := extractMsgContent(ci.GetQuotedMessage())
 	if ci.GetStanzaID() == "" || text == "" {
 		return ""
 	}
-	return participantName(s, ci.GetParticipant(), evt) + ": " + text
+	return participantName(w, ci.GetParticipant(), evt) + ": " + text
 }
 
 // participantName names the sender of a quoted message.
-func participantName(s *state.AppState, participant string, evt *events.Message) string {
+func participantName(w *WhatsApp, participant string, evt *events.Message) string {
 	jid, err := types.ParseJID(participant)
 	if err != nil || jid.IsEmpty() {
 		return senderName(evt) // 1:1 chats may leave it out
 	}
-	if s.Client != nil && s.Client.Store != nil && s.Client.Store.ID != nil &&
-		(jid.User == s.Client.Store.ID.User || jid.User == s.Client.Store.LID.User) {
+	if w.wa != nil && w.wa.Store != nil && w.wa.Store.ID != nil &&
+		(jid.User == w.wa.Store.ID.User || jid.User == w.wa.Store.LID.User) {
 		return "You"
 	}
-	if name := s.ContactName(jid); name != "" {
+	if name := w.contactName(jid); name != "" {
 		return name
 	}
 	return "+" + jid.User

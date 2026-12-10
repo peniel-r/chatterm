@@ -9,7 +9,6 @@ import (
 
 	"go.mau.fi/whatsmeow/types"
 
-	"github.com/peniel-r/chatterm/internal/state"
 	apptypes "github.com/peniel-r/chatterm/internal/types"
 )
 
@@ -17,12 +16,12 @@ import (
 var notifySend = "powershell.exe"
 
 // notifyDesktop shows a Windows toast notification for an incoming message.
-func notifyDesktop(s *state.AppState, chatJID types.JID, msg apptypes.Message) {
+func notifyDesktop(w *WhatsApp, chatJID types.JID, msg apptypes.Message) {
 	if notifySend == "" {
 		return
 	}
 	title, body := msg.Sender, msg.Content
-	if chat, ok := s.Chat(chatKey(chatJID)); ok && chat.Name != "" {
+	if chat, ok := w.s.Chat(chatKey(chatJID)); ok && chat.Name != "" {
 		title = chat.Name
 		if chat.IsGroup {
 			body = msg.Sender + ": " + body
@@ -41,7 +40,7 @@ func notifyDesktop(s *state.AppState, chatJID types.JID, msg apptypes.Message) {
 	cmd := exec.Command(notifySend, "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script)
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	if err := cmd.Start(); err != nil {
-		s.Logger.Debug("Desktop notification failed: " + err.Error())
+		w.s.Logger.Debug("Desktop notification failed: " + err.Error())
 		return
 	}
 	go cmd.Wait()

@@ -60,14 +60,15 @@ func protocol(t waE2E.ProtocolMessage_Type, target string, edited *waE2E.Message
 }
 
 func TestLiveEditAndRevoke(t *testing.T) {
-	s := state.New(nil, nil, testLogger)
+	s := state.New(nil, testLogger)
+	w := New(s, nil)
 	key := chatKey(chat)
 
-	handleLiveMessage(s, event("A", start, &waE2E.Message{Conversation: proto.String("hello")}))
-	handleLiveMessage(s, event("E1", start.Add(time.Minute),
+	handleLiveMessage(w, event("A", start, &waE2E.Message{Conversation: proto.String("hello")}))
+	handleLiveMessage(w, event("E1", start.Add(time.Minute),
 		protocol(waE2E.ProtocolMessage_MESSAGE_EDIT, "A", &waE2E.Message{Conversation: proto.String("hello, world")})))
 	// Edits may also arrive wrapped in an EditedMessage.
-	handleLiveMessage(s, event("E2", start.Add(2*time.Minute), &waE2E.Message{EditedMessage: &waE2E.FutureProofMessage{
+	handleLiveMessage(w, event("E2", start.Add(2*time.Minute), &waE2E.Message{EditedMessage: &waE2E.FutureProofMessage{
 		Message: protocol(waE2E.ProtocolMessage_MESSAGE_EDIT, "A", &waE2E.Message{
 			ExtendedTextMessage: &waE2E.ExtendedTextMessage{Text: proto.String("hello, everyone")},
 		}),
@@ -81,7 +82,7 @@ func TestLiveEditAndRevoke(t *testing.T) {
 		t.Fatalf("edits not applied: %+v", msgs[0])
 	}
 
-	handleLiveMessage(s, event("R", start.Add(3*time.Minute), protocol(waE2E.ProtocolMessage_REVOKE, "A", nil)))
+	handleLiveMessage(w, event("R", start.Add(3*time.Minute), protocol(waE2E.ProtocolMessage_REVOKE, "A", nil)))
 	msgs = s.Messages(key)
 	if len(msgs) != 1 || !msgs[0].Deleted || msgs[0].Content != "hello, everyone" {
 		t.Fatalf("revoked message must be kept and flagged: %+v", msgs)
@@ -94,18 +95,19 @@ func TestLiveEditAndRevoke(t *testing.T) {
 }
 
 func TestEncryptedEdit(t *testing.T) {
-	s := state.New(nil, nil, testLogger)
+	s := state.New(nil, testLogger)
+	w := New(s, nil)
 	orig := decryptSecret
 	defer func() { decryptSecret = orig }()
-	decryptSecret = func(_ *state.AppState, evt *events.Message) (*waE2E.Message, error) {
+	decryptSecret = func(_ *WhatsApp, evt *events.Message) (*waE2E.Message, error) {
 		if evt.Info.Chat != chat {
 			t.Errorf("decrypted with chat %s, want the chat as received", evt.Info.Chat)
 		}
 		return &waE2E.Message{Conversation: proto.String("fixed typo")}, nil
 	}
 
-	handleLiveMessage(s, event("A", start, &waE2E.Message{Conversation: proto.String("fixd typo")}))
-	handleLiveMessage(s, event("E", start.Add(time.Minute), &waE2E.Message{SecretEncryptedMessage: &waE2E.SecretEncryptedMessage{
+	handleLiveMessage(w, event("A", start, &waE2E.Message{Conversation: proto.String("fixd typo")}))
+	handleLiveMessage(w, event("E", start.Add(time.Minute), &waE2E.Message{SecretEncryptedMessage: &waE2E.SecretEncryptedMessage{
 		TargetMessageKey: &waCommon.MessageKey{ID: proto.String("A")},
 		SecretEncType:    waE2E.SecretEncryptedMessage_MESSAGE_EDIT.Enum(),
 	}}))
@@ -117,8 +119,9 @@ func TestEncryptedEdit(t *testing.T) {
 }
 
 func TestRevokeOfUnknownMessage(t *testing.T) {
-	s := state.New(nil, nil, testLogger)
-	handleLiveMessage(s, event("R", start, protocol(waE2E.ProtocolMessage_REVOKE, "missing", nil)))
+	s := state.New(nil, testLogger)
+	w := New(s, nil)
+	handleLiveMessage(w, event("R", start, protocol(waE2E.ProtocolMessage_REVOKE, "missing", nil)))
 	msgs := s.Messages(chatKey(chat))
 	if len(msgs) != 1 || msgs[0].ID != "missing" || !msgs[0].Deleted || msgs[0].Sender != "Alice" {
 		t.Fatalf("expected a deleted placeholder: %+v", msgs)
@@ -157,7 +160,8 @@ func webMsg(id string, ts time.Time, m *waE2E.Message) *waHistorySync.HistorySyn
 }
 
 func TestHistoryNewestFirstKeepsEditsAndDeletes(t *testing.T) {
-	s := state.New(nil, nil, testLogger)
+	s := state.New(nil, testLogger)
+	w := New(s, nil)
 	conv := &waHistorySync.Conversation{
 		ID: proto.String(chat.String()),
 		// Newest first, like WhatsApp sends it.
@@ -168,7 +172,7 @@ func TestHistoryNewestFirstKeepsEditsAndDeletes(t *testing.T) {
 			webMsg("A", start, &waE2E.Message{Conversation: proto.String("original")}),
 		},
 	}
-	processHistoryConversation(s, conv, nil)
+	processHistoryConversation(w, conv, nil)
 
 	msgs := s.Messages(chatKey(chat))
 	if len(msgs) != 2 {
@@ -189,24 +193,26 @@ func reaction(target, emoji string) *waE2E.Message {
 }
 
 func TestReactionsAttachToTheirMessage(t *testing.T) {
-	s := state.New(nil, nil, testLogger)
-	handleLiveMessage(s, event("A", start, &waE2E.Message{Conversation: proto.String("hello")}))
-	handleLiveMessage(s, event("R1", start.Add(time.Minute), reaction("A", "👍")))
-	handleLiveMessage(s, event("R2", start.Add(2*time.Minute), reaction("unknown", "🎉")))
+	s := state.New(nil, testLogger)
+	w := New(s, nil)
+	handleLiveMessage(w, event("A", start, &waE2E.Message{Conversation: proto.String("hello")}))
+	handleLiveMessage(w, event("R1", start.Add(time.Minute), reaction("A", "👍")))
+	handleLiveMessage(w, event("R2", start.Add(2*time.Minute), reaction("unknown", "🎉")))
 
 	msgs := s.Messages(chatKey(chat))
 	if len(msgs) != 1 || msgs[0].Reactions[chat.String()] != "👍" {
 		t.Fatalf("reaction should be on message A and not a message itself: %+v", msgs)
 	}
-	handleLiveMessage(s, event("R3", start.Add(3*time.Minute), reaction("A", "")))
+	handleLiveMessage(w, event("R3", start.Add(3*time.Minute), reaction("A", "")))
 	if r := s.Messages(chatKey(chat))[0].Reactions; len(r) != 0 {
 		t.Fatalf("empty reaction should remove it: %v", r)
 	}
 }
 
 func TestReplyKeepsQuote(t *testing.T) {
-	s := state.New(nil, nil, testLogger)
-	handleLiveMessage(s, event("B", start, &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{
+	s := state.New(nil, testLogger)
+	w := New(s, nil)
+	handleLiveMessage(w, event("B", start, &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{
 		Text: proto.String("sure"),
 		ContextInfo: &waE2E.ContextInfo{
 			StanzaID:      proto.String("A"),
@@ -219,13 +225,14 @@ func TestReplyKeepsQuote(t *testing.T) {
 }
 
 func TestHistoryReactions(t *testing.T) {
-	s := state.New(nil, nil, testLogger)
+	s := state.New(nil, testLogger)
+	w := New(s, nil)
 	msg := webMsg("A", start, &waE2E.Message{Conversation: proto.String("hi")})
 	msg.Message.Reactions = []*waWeb.Reaction{
 		{Key: &waCommon.MessageKey{FromMe: proto.Bool(true)}, Text: proto.String("❤️")},
 		{Key: &waCommon.MessageKey{RemoteJID: proto.String(chat.String())}, Text: proto.String("👍")},
 	}
-	processHistoryConversation(s, &waHistorySync.Conversation{
+	processHistoryConversation(w, &waHistorySync.Conversation{
 		ID: proto.String(chat.String()), Messages: []*waHistorySync.HistorySyncMsg{msg},
 	}, nil)
 	r := s.Messages(chatKey(chat))[0].Reactions
@@ -260,14 +267,15 @@ func TestFirstWebPFrameDecodes(t *testing.T) {
 }
 
 func TestSendEditRefusesWhatWhatsAppRejects(t *testing.T) {
-	s := state.New(nil, nil, testLogger)
+	s := state.New(nil, testLogger)
+	w := New(s, nil)
 	for name, m := range map[string]apptypes.Message{
 		"not mine": {ID: "A", Timestamp: time.Now()},
 		"too old":  {ID: "B", FromMe: true, Timestamp: time.Now().Add(-time.Hour)},
 		"image":    {ID: "C", FromMe: true, Timestamp: time.Now(), ImagePath: "x.jpg"},
 		"deleted":  {ID: "D", FromMe: true, Timestamp: time.Now(), Deleted: true},
 	} {
-		if err := SendEdit(s, chat, m, "new"); err == nil {
+		if err := sendEdit(w, chat, m, "new"); err == nil {
 			t.Errorf("%s: edit was not refused", name)
 		}
 	}

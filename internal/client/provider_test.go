@@ -10,7 +10,7 @@ import (
 )
 
 func TestDisplayName(t *testing.T) {
-	w := NewProvider(state.New(nil, nil, testLogger))
+	w := New(state.New(nil, testLogger), nil)
 	cases := []struct {
 		jid, name, want string
 	}{

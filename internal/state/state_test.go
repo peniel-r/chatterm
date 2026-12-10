@@ -1,7 +1,6 @@
 package state
 
 import (
-	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -9,8 +8,6 @@ import (
 	"time"
 
 	"github.com/StarGames2025/Logger"
-	"go.mau.fi/whatsmeow"
-	"go.mau.fi/whatsmeow/store"
 	watypes "go.mau.fi/whatsmeow/types"
 
 	"github.com/peniel-r/chatterm/internal/types"
@@ -33,7 +30,7 @@ func TestMain(m *testing.M) {
 
 func newTestState(t *testing.T) *AppState {
 	t.Helper()
-	return New(nil, nil, testLogger)
+	return New(nil, testLogger)
 }
 
 var t0 = time.Date(2026, 1, 2, 10, 0, 0, 0, time.UTC)
@@ -308,32 +305,26 @@ func TestMarkDeleted(t *testing.T) {
 	}
 }
 
-// fakeContacts serves saved names; other ContactStore methods are unused.
-type fakeContacts struct {
-	store.ContactStore
-	names map[watypes.JID]string
-}
+// Each provider has its own status: one logging out or pairing leaves the others alone.
+func TestStatusIsPerProvider(t *testing.T) {
+	s := newTestState(t)
+	s.SetConnected("a", true)
+	s.SetConnected("b", true)
+	s.SetQR("b", "code")
+	s.SetLoggedOut("a")
 
-func (f fakeContacts) GetContact(_ context.Context, jid watypes.JID) (watypes.ContactInfo, error) {
-	name, ok := f.names[jid]
-	return watypes.ContactInfo{Found: ok, FullName: name, PushName: "push"}, nil
-}
-
-func TestContactNameUsesSavedName(t *testing.T) {
-	bob := watypes.NewJID("4915112345678", watypes.DefaultUserServer)
-	contacts := fakeContacts{names: map[watypes.JID]string{bob: "Bob Work"}}
-	s := New(&whatsmeow.Client{Store: &store.Device{Contacts: contacts}}, nil, testLogger)
-
-	if got := s.ContactName(bob); got != "Bob Work" {
-		t.Errorf("saved contact: got %q, want %q", got, "Bob Work")
+	if got := s.Status("a"); got.Connected || !got.LoggedOut {
+		t.Errorf("a = %+v, want logged out and not connected", got)
 	}
-	if got := s.ContactName(watypes.NewJID("4900", watypes.DefaultUserServer)); got != "" {
-		t.Errorf("unsaved contact should give no name (push name is the fallback), got %q", got)
+	if got := s.Status("b"); !got.Connected || got.LoggedOut || got.QR != "code" {
+		t.Errorf("b = %+v, want connected, pairing, not logged out", got)
 	}
-
-	contacts.names[bob] = "Bob Private"
-	s.ForgetContactNames()
-	if got := s.ContactName(bob); got != "Bob Private" {
-		t.Errorf("after rename: got %q, want %q", got, "Bob Private")
+	if got := s.Status("never"); got != (ProviderStatus{}) {
+		t.Errorf("unknown provider = %+v, want the zero status", got)
+	}
+	select {
+	case <-s.UpdateCh:
+	default:
+		t.Error("a status change must refresh the frontends")
 	}
 }

@@ -9,6 +9,7 @@
 package provider
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
@@ -39,6 +40,13 @@ type Capabilities struct {
 	Pin          bool `json:"pin"`
 }
 
+// Host is what the backend offers a provider while it starts.
+type Host interface {
+	// WaitClient blocks until a frontend is connected. A provider that pairs
+	// by showing a QR code waits for it, so the code has somewhere to show.
+	WaitClient()
+}
+
 // Provider is one chat service. Methods that act on a chat take its native
 // ID, without the provider prefix.
 type Provider interface {
@@ -47,6 +55,19 @@ type Provider interface {
 	// Name is the service's display name, such as "WhatsApp".
 	Name() string
 	Capabilities() Capabilities
+	// PairingHelp tells the user what to do with the QR code the provider
+	// shows while it is not linked yet.
+	PairingHelp() string
+
+	// Start connects, pairing first if the provider has no session, and loads
+	// the chat list. It returns once the provider is up, or with the error
+	// that stops it from coming up.
+	Start(ctx context.Context, host Host) error
+	// Stop disconnects.
+	Stop()
+	// LoggedOut is closed when the service ends the session. The provider
+	// pairs again on its next Start.
+	LoggedOut() <-chan struct{}
 
 	// DisplayName is the name shown for a chat in the list. A provider knows
 	// how to label chats that have no name yet.

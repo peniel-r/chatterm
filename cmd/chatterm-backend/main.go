@@ -2,18 +2,13 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
 	"os/signal"
 	"syscall"
 	"time"
-
-	_ "github.com/mattn/go-sqlite3"
-	"go.mau.fi/whatsmeow"
-	"go.mau.fi/whatsmeow/store"
-	"go.mau.fi/whatsmeow/store/sqlstore"
-	waLog "go.mau.fi/whatsmeow/util/log"
 
 	"github.com/StarGames2025/Logger"
 
@@ -102,13 +97,6 @@ func run(debug bool) int {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	// Initialise SQLite-backed device store.
-	logger.Info("Initialising device store...")
-	container, err := sqlstore.New(ctx, "sqlite3", "file:whatsapp.db?_foreign_keys=on", waLog.Stdout("Database", "ERROR", true))
-	if err != nil {
-		return fail(logger, exitDBInitError, "DB init failed: "+err.Error())
-	}
-
 	// Message database is optional: without it messages are kept in memory only.
 	msgStore, err := db.NewStore(logger)
 	if err != nil {
@@ -119,25 +107,21 @@ func run(debug bool) int {
 		logger.Info("Message database closed")
 	}()
 
-	deviceStore, err := container.GetFirstDevice(ctx)
-	if err != nil {
-		return fail(logger, exitDeviceStoreError, "Device store error: "+err.Error())
-	}
-
-	logger.Info("Creating WhatsApp client...")
-	waClient := whatsmeow.NewClient(deviceStore, waLog.Stdout("Client", "ERROR", true))
-	// Also emit app state events (e.g. pins) for full syncs, not only for
-	// changes, so the pin order is known right after pairing.
-	waClient.EmitAppStateEventsOnFullSync = true
-	appState := state.New(waClient, msgStore, logger)
-
+	appState := state.New(msgStore, logger)
 	// Load persisted messages before connecting, so that live and history
 	// events are merged into them instead of racing with the load.
 	appState.LoadPersisted(msgStore.LoadAllMessages())
-	waClient.AddEventHandler(client.NewEventHandler(appState))
 
+	whatsapp, err := client.Open(ctx, appState)
+	switch {
+	case errors.Is(err, client.ErrStoreInit):
+		return fail(logger, exitDBInitError, err.Error())
+	case err != nil:
+		return fail(logger, exitDeviceStoreError, err.Error())
+	}
 	providers := provider.NewRegistry()
-	providers.Register(client.NewProvider(appState))
+	providers.Register(whatsapp)
+
 	srv := ipc.NewServer(appState, providers)
 	go srv.Run()
 	ln, err := ipc.Listen()
@@ -162,100 +146,28 @@ func run(debug bool) int {
 	}()
 	logger.Info("Listening on " + ipc.Endpoint)
 
-	failed := make(chan error, 1)
-	go func() {
-		useLatestWAVersion(ctx, logger)
-		if err := connect(ctx, waClient, appState, srv, logger); err != nil {
-			failed <- err
-			return
-		}
-		// Let the connection settle before loading chats.
-		time.Sleep(2 * time.Second)
-		if err := client.LoadChats(appState, ctx); err != nil {
-			logger.Warning("Partial chat load: " + err.Error())
-		}
-		appState.Notify()
-	}()
-	defer func() {
-		waClient.Disconnect()
-		logger.Info("WhatsApp client disconnected")
-	}()
-
+	// Every provider comes up on its own; the backend runs until a frontend
+	// asks it to stop, a signal arrives, or no provider is left.
+	stop := make(chan struct{})
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
-	select {
-	case err := <-failed:
+	go func() {
+		select {
+		case <-srv.Shutdown():
+			logger.Info("Stop requested by a frontend")
+		case <-sigCh:
+		}
+		close(stop)
+	}()
+	outcome, err := providers.Run(ctx, srv, stop, logger)
+	switch outcome {
+	case provider.Failed:
 		return fail(logger, exitError, err.Error())
-	case <-appState.LoggedOutCh():
+	case provider.LoggedOut:
 		logger.Warning("Logged out: stopping, the next start pairs again")
 		time.Sleep(time.Second) // lets connected frontends see "logged out"
 		return exitLoggedOut
-	case <-srv.Shutdown():
-		logger.Info("Stop requested by a frontend")
-	case <-sigCh:
 	}
 	logger.Info("Chatterm backend shutdown complete")
 	return 0
-}
-
-// useLatestWAVersion asks WhatsApp Web for its current version. WhatsApp
-// rejects clients that report an outdated version (405), so this keeps pairing
-// working across version bumps; on failure the built-in version is kept.
-func useLatestWAVersion(ctx context.Context, logger *Logger.Logger) {
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	v, err := whatsmeow.GetLatestVersion(ctx, nil)
-	if err != nil {
-		logger.Warning("Could not fetch latest WhatsApp Web version, using built-in: " + err.Error())
-		return
-	}
-	logger.Info("Using WhatsApp Web version " + v.String())
-	store.SetWAVersion(*v)
-}
-
-// connect connects the client. Without a session it pairs: once a frontend
-// is connected (it shows the QR code), and again after each timeout.
-func connect(ctx context.Context, waClient *whatsmeow.Client, s *state.AppState, srv *ipc.Server, logger *Logger.Logger) error {
-	if waClient.Store.ID != nil {
-		logger.Info("Existing session found, reconnecting...")
-		if err := waClient.Connect(); err != nil {
-			return fmt.Errorf("connect failed: %w", err)
-		}
-		return nil
-	}
-	defer s.SetQR("")
-	for {
-		logger.Info("No session: waiting for a frontend to show the QR code...")
-		srv.WaitClient()
-		qrCh, err := waClient.GetQRChannel(ctx)
-		if err != nil {
-			return fmt.Errorf("QR channel failed: %w", err)
-		}
-		if err := waClient.Connect(); err != nil {
-			return fmt.Errorf("connect failed: %w", err)
-		}
-		for evt := range qrCh {
-			switch evt.Event {
-			case "code":
-				s.SetQR(client.QRText(evt.Code))
-			case "success":
-				logger.Info("QR code login successful")
-				return nil
-			case whatsmeow.QRChannelClientOutdated.Event:
-				waClient.Disconnect()
-				return fmt.Errorf("WhatsApp rejected this client as outdated (405): update go.mau.fi/whatsmeow and rebuild")
-			case whatsmeow.QRChannelTimeout.Event:
-				logger.Info("QR code timed out, starting over")
-				waClient.Disconnect()
-				s.SetQR("")
-			default:
-				// error or an unexpected event: pairing cannot continue.
-				waClient.Disconnect()
-				if evt.Error != nil {
-					return fmt.Errorf("QR login failed: %s: %w", evt.Event, evt.Error)
-				}
-				return fmt.Errorf("QR login failed: %s", evt.Event)
-			}
-		}
-	}
 }

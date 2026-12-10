@@ -107,7 +107,7 @@ func TestE2ELatency(t *testing.T) {
 	chat := func(jid, name string) ipc.Chat {
 		return ipc.Chat{ID: jid, Name: name, Search: strings.ToLower(name), Time: "09:00"}
 	}
-	p.Send(backendMsg(ipc.Event{Type: "chats", Connected: true, Chats: []ipc.Chat{chat("1", "Alice"), chat("2", "Bob")}}))
+	p.Send(backendMsg(ipc.Event{Type: "chats", Providers: online, Chats: []ipc.Chat{chat("1", "Alice"), chat("2", "Bob")}}))
 	p.Send(backendMsg(ipc.Event{Type: "messages", Chat: "1", Messages: base}))
 	time.Sleep(300 * time.Millisecond)
 	out.quiet(50 * time.Millisecond)

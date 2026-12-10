@@ -20,7 +20,6 @@ import (
 	_ "golang.org/x/image/webp"
 
 	"github.com/peniel-r/chatterm/internal/db"
-	"github.com/peniel-r/chatterm/internal/state"
 )
 
 // downloadSlots limits concurrent media downloads (history syncs can contain
@@ -30,22 +29,22 @@ var downloadSlots = make(chan struct{}, 4)
 // queueImageDownload downloads and caches an image, sticker or GIF in the
 // background and attaches it to the message when done. Already cached images
 // are attached immediately without a download.
-func queueImageDownload(s *state.AppState, chatKey, msgID string, img whatsmeow.DownloadableMessage) {
-	if s.Client == nil || img == nil {
+func queueImageDownload(w *WhatsApp, chatKey, msgID string, img whatsmeow.DownloadableMessage) {
+	if w.wa == nil || img == nil {
 		return
 	}
 	if fpath := cachePathFor(img.GetFileSHA256()); fpath != "" {
 		if _, err := os.Stat(fpath); err == nil {
-			s.SetImagePath(chatKey, msgID, fpath)
+			w.s.SetImagePath(chatKey, msgID, fpath)
 			return
 		}
 	}
 	go func() {
 		downloadSlots <- struct{}{}
 		defer func() { <-downloadSlots }()
-		if fpath := downloadAndCacheImage(s, img); fpath != "" {
-			s.SetImagePath(chatKey, msgID, fpath)
-			s.Notify()
+		if fpath := downloadAndCacheImage(w, img); fpath != "" {
+			w.s.SetImagePath(chatKey, msgID, fpath)
+			w.s.Notify()
 		}
 	}()
 }
@@ -60,10 +59,10 @@ func cachePathFor(hash []byte) string {
 
 // downloadAndCacheImage downloads an image, sticker or GIF, shrinks it and
 // stores it in the media cache. Returns the file path on success, or "" on failure.
-func downloadAndCacheImage(s *state.AppState, imgMsg whatsmeow.DownloadableMessage) string {
-	data, err := s.Client.Download(context.Background(), imgMsg)
+func downloadAndCacheImage(w *WhatsApp, imgMsg whatsmeow.DownloadableMessage) string {
+	data, err := w.wa.Download(context.Background(), imgMsg)
 	if err != nil {
-		s.Logger.Warning("Failed to download image: " + err.Error())
+		w.s.Logger.Warning("Failed to download image: " + err.Error())
 		return ""
 	}
 	// shortcut: stickers and GIFs show their first frame only, animating them needs a redraw timer.
@@ -75,18 +74,18 @@ func downloadAndCacheImage(s *state.AppState, imgMsg whatsmeow.DownloadableMessa
 		}
 		thumb = m.GetPngThumbnail()
 	case *waE2E.VideoMessage: // WhatsApp sends GIFs as MP4
-		data = videoFirstFrame(s, data)
+		data = videoFirstFrame(w, data)
 		thumb = m.GetJPEGThumbnail()
 	}
-	if fpath := cacheImage(s, data, imgMsg.GetFileSHA256()); fpath != "" || len(thumb) == 0 {
+	if fpath := cacheImage(w, data, imgMsg.GetFileSHA256()); fpath != "" || len(thumb) == 0 {
 		return fpath
 	}
-	return cacheImage(s, thumb, imgMsg.GetFileSHA256())
+	return cacheImage(w, thumb, imgMsg.GetFileSHA256())
 }
 
 // videoFirstFrame returns the first frame of a video as PNG, using ffmpeg(1).
 // Returns nil if ffmpeg is not installed or fails.
-func videoFirstFrame(s *state.AppState, video []byte) []byte {
+func videoFirstFrame(w *WhatsApp, video []byte) []byte {
 	// A file, not stdin: MP4s often keep their index at the end, which ffmpeg can't seek to in a pipe.
 	f, err := os.CreateTemp(db.MediaCacheDir, "gif-*.mp4")
 	if err != nil {
@@ -100,7 +99,7 @@ func videoFirstFrame(s *state.AppState, video []byte) []byte {
 	out, err := exec.Command("ffmpeg", "-loglevel", "error", "-i", f.Name(),
 		"-frames:v", "1", "-f", "image2pipe", "-c:v", "png", "-").Output()
 	if err != nil {
-		s.Logger.Warning("Failed to get GIF frame with ffmpeg: " + err.Error())
+		w.s.Logger.Warning("Failed to get GIF frame with ffmpeg: " + err.Error())
 		return nil
 	}
 	return out
@@ -134,7 +133,7 @@ func firstWebPFrame(data []byte) []byte {
 
 // cacheImage shrinks an image and stores it as JPEG in the media cache.
 // Returns the file path on success, or "" on failure.
-func cacheImage(s *state.AppState, data, hash []byte) string {
+func cacheImage(w *WhatsApp, data, hash []byte) string {
 	if len(hash) == 0 {
 		sum := sha256.Sum256(data)
 		hash = sum[:]
@@ -146,7 +145,7 @@ func cacheImage(s *state.AppState, data, hash []byte) string {
 
 	img, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
-		s.Logger.Warning("Failed to decode image: " + err.Error())
+		w.s.Logger.Warning("Failed to decode image: " + err.Error())
 		return ""
 	}
 	// Enough pixels to fill ~100 columns (8px per cell). Images
@@ -159,7 +158,7 @@ func cacheImage(s *state.AppState, data, hash []byte) string {
 	// Write to a temp file first so a crash never leaves a truncated image.
 	tmp, err := os.CreateTemp(db.MediaCacheDir, "dl-*.tmp")
 	if err != nil {
-		s.Logger.Warning("Failed to create cache file: " + err.Error())
+		w.s.Logger.Warning("Failed to create cache file: " + err.Error())
 		return ""
 	}
 	var encErr error
@@ -170,15 +169,15 @@ func cacheImage(s *state.AppState, data, hash []byte) string {
 	}
 	closeErr := tmp.Close()
 	if encErr != nil || closeErr != nil {
-		s.Logger.Warning("Failed to write cached image")
+		w.s.Logger.Warning("Failed to write cached image")
 		os.Remove(tmp.Name())
 		return ""
 	}
 	if err := os.Rename(tmp.Name(), fpath); err != nil {
-		s.Logger.Warning("Failed to store cached image: " + err.Error())
+		w.s.Logger.Warning("Failed to store cached image: " + err.Error())
 		os.Remove(tmp.Name())
 		return ""
 	}
-	s.Logger.Info("Cached image: " + fpath)
+	w.s.Logger.Info("Cached image: " + fpath)
 	return fpath
 }

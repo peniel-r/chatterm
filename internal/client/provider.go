@@ -8,21 +8,6 @@ import (
 	apptypes "github.com/peniel-r/chatterm/internal/types"
 )
 
-// WhatsApp is the WhatsApp provider.
-type WhatsApp struct {
-	s *state.AppState
-}
-
-var _ provider.Provider = (*WhatsApp)(nil)
-
-// NewProvider returns the WhatsApp provider working on s.
-func NewProvider(s *state.AppState) *WhatsApp {
-	return &WhatsApp{s: s}
-}
-
-func (w *WhatsApp) ID() string   { return provider.WhatsApp }
-func (w *WhatsApp) Name() string { return "WhatsApp" }
-
 func (w *WhatsApp) Capabilities() provider.Capabilities {
 	return provider.Capabilities{Reply: true, React: true, Edit: true, Files: true, ReadReceipts: true, Pin: true}
 }
@@ -46,7 +31,7 @@ func (w *WhatsApp) DisplayName(c apptypes.ChatItem) string {
 
 // SenderName is the name the user saved for the sender in their address book.
 func (w *WhatsApp) SenderName(m apptypes.Message) string {
-	return w.s.ContactName(senderJID(m.SenderID))
+	return w.contactName(senderJID(m.SenderID))
 }
 
 func (w *WhatsApp) SendMessage(chat, text string, replyTo *apptypes.Message) error {
@@ -54,7 +39,7 @@ func (w *WhatsApp) SendMessage(chat, text string, replyTo *apptypes.Message) err
 	if err != nil {
 		return err
 	}
-	return SendMessage(w.s, jid, text, replyTo)
+	return sendMessage(w, jid, text, replyTo)
 }
 
 func (w *WhatsApp) SendReaction(chat string, target apptypes.Message, emoji string) error {
@@ -62,7 +47,7 @@ func (w *WhatsApp) SendReaction(chat string, target apptypes.Message, emoji stri
 	if err != nil {
 		return err
 	}
-	return SendReaction(w.s, jid, target, emoji)
+	return sendReaction(w, jid, target, emoji)
 }
 
 func (w *WhatsApp) SendEdit(chat string, target apptypes.Message, text string) error {
@@ -70,7 +55,7 @@ func (w *WhatsApp) SendEdit(chat string, target apptypes.Message, text string) e
 	if err != nil {
 		return err
 	}
-	return SendEdit(w.s, jid, target, text)
+	return sendEdit(w, jid, target, text)
 }
 
 func (w *WhatsApp) SendFile(chat, path string) error {
@@ -78,11 +63,11 @@ func (w *WhatsApp) SendFile(chat, path string) error {
 	if err != nil {
 		return err
 	}
-	return SendFile(w.s, jid, path)
+	return sendFile(w, jid, path)
 }
 
 func (w *WhatsApp) MarkRead(chat string, n int) {
 	if jid, err := types.ParseJID(chat); err == nil {
-		SendReadReceipts(w.s, jid, n)
+		sendReadReceipts(w, jid, n)
 	}
 }

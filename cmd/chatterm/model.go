@@ -20,6 +20,7 @@ import (
 	_ "golang.org/x/image/webp"
 
 	"github.com/peniel-r/chatterm/internal/ipc"
+	"github.com/peniel-r/chatterm/internal/provider"
 )
 
 type focus int
@@ -80,9 +81,8 @@ type model struct {
 	syncCount int
 	lastHist  time.Time
 
-	connected, loggedOut bool
-	qr                   string
-	images               map[string]image.Image // decoded by path; nil if unreadable
+	providers []ipc.ProviderInfo     // the chat services and their state, as last reported
+	images    map[string]image.Image // decoded by path; nil if unreadable
 
 	// Rendered messages are cached: re-wrapping and styling a long chat on
 	// every frame is what made redraws slow. See view.go.
@@ -179,7 +179,7 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.setConn(msg.conn)
 		go pump(m.link.prog, msg.conn)
-		m.connected = false
+		m.providers = nil
 		m.request(ipc.Request{Cmd: "chats"})
 		m.loadMessages()
 	case tea.KeyPressMsg:
@@ -210,8 +210,7 @@ func (m *model) backendEvent(e ipc.Event) {
 		m.syncCount++
 		m.lastHist = time.Now()
 	case "chats":
-		m.connected, m.loggedOut = e.Connected, e.LoggedOut
-		m.qr = e.QR
+		m.providers = e.Providers
 		m.allChats = e.Chats
 		m.refreshChats()
 	case "messages":
@@ -243,6 +242,39 @@ func (m *model) selectedChat() (ipc.Chat, bool) {
 		return ipc.Chat{}, false
 	}
 	return m.chats[m.selected], true
+}
+
+// serviceOf returns what the backend reported about the chat service that
+// owns chat key. A service it did not report is assumed to do everything: the
+// backend refuses what it can not.
+func (m *model) serviceOf(key string) ipc.ProviderInfo {
+	id, _, _ := provider.Split(key)
+	for _, p := range m.providers {
+		if p.ID == id {
+			return p
+		}
+	}
+	return ipc.ProviderInfo{Name: "This service", Capabilities: provider.Capabilities{
+		Reply: true, React: true, Edit: true, Files: true, ReadReceipts: true, Pin: true}}
+}
+
+// unsupported tells the user that the open chat's service lacks a feature,
+// unless ok. It reports ok.
+func (m *model) unsupported(ok bool, what string) bool {
+	if !ok {
+		m.flash(m.serviceOf(m.selectedKey()).Name + " does not support " + what)
+	}
+	return ok
+}
+
+// pairing is the provider that shows a QR code to link, if any.
+func (m *model) pairing() (ipc.ProviderInfo, bool) {
+	for _, p := range m.providers {
+		if p.QR != "" {
+			return p, true
+		}
+	}
+	return ipc.ProviderInfo{}, false
 }
 
 func (m *model) selectedKey() string {
@@ -544,6 +576,10 @@ func (m *model) keyMessages(k string) {
 	case "k", "up":
 		m.moveSelection(-1)
 	case "r", "+":
+		caps := m.serviceOf(m.selectedKey()).Capabilities
+		if k == "r" && !m.unsupported(caps.Reply, "replies") || k == "+" && !m.unsupported(caps.React, "reactions") {
+			return
+		}
 		sel := m.selectedMessage()
 		if sel == nil {
 			m.flash("Select a message with k/↑ first")
@@ -560,6 +596,9 @@ func (m *model) keyMessages(k string) {
 	case "G", "end":
 		m.msgScroll, m.selID = -1, ""
 	case "e":
+		if !m.unsupported(m.serviceOf(m.selectedKey()).Capabilities.Edit, "editing messages") {
+			return
+		}
 		sel := m.selectedMessage()
 		switch {
 		case sel == nil:
@@ -693,6 +732,9 @@ func (m *model) submit() {
 	default:
 		m.msgScroll = -1
 		if path, ok := strings.CutPrefix(trimmed, "/file "); ok {
+			if !m.unsupported(m.serviceOf(key).Capabilities.Files, "sending files") {
+				return
+			}
 			m.flash("Uploading…")
 			m.request(ipc.Request{Cmd: "send_file", Chat: key, Path: path})
 			return
@@ -714,3 +756,8 @@ func quoteLine(msg ipc.Message) string {
 }
 
 func trunc(s string, w int) string { return ansi.Truncate(s, w, "…") }
+
+func (m *model) hasQR() bool {
+	_, ok := m.pairing()
+	return ok
+}

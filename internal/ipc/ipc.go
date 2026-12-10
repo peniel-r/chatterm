@@ -40,10 +40,7 @@ type Request struct {
 type Event struct {
 	Type         string    `json:"type"`
 	Chats        []Chat    `json:"chats,omitempty"`
-	Connected    bool      `json:"connected,omitempty"`
-	LoggedOut    bool      `json:"logged_out,omitempty"`
 	ReadReceipts bool      `json:"read_receipts,omitempty"`
-	QR           string    `json:"qr,omitempty"` // QR code to scan, while pairing
 	Chat         string    `json:"chat,omitempty"`
 	Messages     []Message `json:"messages,omitempty"`
 	Text         string    `json:"text,omitempty"`
@@ -56,6 +53,10 @@ type ProviderInfo struct {
 	ID           string                `json:"id"`
 	Name         string                `json:"name"`
 	Capabilities provider.Capabilities `json:"capabilities"`
+	Connected    bool                  `json:"connected,omitempty"`
+	LoggedOut    bool                  `json:"logged_out,omitempty"` // the session ended: restart to pair again
+	QR           string                `json:"qr,omitempty"`         // QR code to scan, while pairing
+	PairingHelp  string                `json:"pairing_help,omitempty"`
 }
 
 // Chat is a chat list entry.
@@ -199,7 +200,7 @@ func handle(s *state.AppState, reg *provider.Registry, req Request, emit func(Ev
 
 	switch req.Cmd {
 	case "chats":
-		emit(Event{Type: "chats", Chats: chats(s, reg), Providers: providers(reg), Connected: s.Connected(), LoggedOut: s.LoggedOut(), ReadReceipts: s.ReadReceipts(), QR: s.QR()})
+		emit(Event{Type: "chats", Chats: chats(s, reg), Providers: providers(s, reg), ReadReceipts: s.ReadReceipts()})
 		return
 	case "messages":
 		c, _ := s.Chat(req.Chat)
@@ -270,11 +271,13 @@ func handle(s *state.AppState, reg *provider.Registry, req Request, emit func(Ev
 	}
 }
 
-func providers(reg *provider.Registry) []ProviderInfo {
+func providers(s *state.AppState, reg *provider.Registry) []ProviderInfo {
 	all := reg.All()
 	out := make([]ProviderInfo, len(all))
 	for i, p := range all {
-		out[i] = ProviderInfo{ID: p.ID(), Name: p.Name(), Capabilities: p.Capabilities()}
+		st := s.Status(p.ID())
+		out[i] = ProviderInfo{ID: p.ID(), Name: p.Name(), Capabilities: p.Capabilities(),
+			Connected: st.Connected, LoggedOut: st.LoggedOut, QR: st.QR, PairingHelp: p.PairingHelp()}
 	}
 	return out
 }
