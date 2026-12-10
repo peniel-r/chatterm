@@ -5,7 +5,6 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"os/exec"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -109,27 +108,6 @@ func handleLiveMessage(s *state.AppState, evt *events.Message) *apptypes.Message
 		return msg
 	}
 	return nil
-}
-
-// notifySend is the notifier binary; tests blank it to stay silent.
-var notifySend = "notify-send"
-
-// notifyDesktop shows a desktop notification for an incoming message.
-// shortcut: needs notify-send (libnotify) on PATH; silently skipped otherwise.
-func notifyDesktop(s *state.AppState, chatJID types.JID, msg apptypes.Message) {
-	title, body := msg.Sender, msg.Content
-	if chat, ok := s.Chat(chatJID.String()); ok && chat.Name != "" {
-		title = chat.Name
-		if chat.IsGroup {
-			body = msg.Sender + ": " + body
-		}
-	}
-	cmd := exec.Command(notifySend, "-a", "WhatsAppTUI", "--", title, body)
-	if err := cmd.Start(); err != nil {
-		s.Logger.Debug("Desktop notification failed: " + err.Error())
-		return
-	}
-	go cmd.Wait() // reap the process
 }
 
 // initialChatName picks a name for a chat seen for the first time.

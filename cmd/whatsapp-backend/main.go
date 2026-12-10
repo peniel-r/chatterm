@@ -4,7 +4,6 @@ import (
 	"context"
 	"flag"
 	"fmt"
-	"net"
 	"os"
 	"os/signal"
 	"syscall"
@@ -33,9 +32,6 @@ const (
 	// whatsapp-tui starts the backend again, which then pairs anew.
 	exitLoggedOut = 12
 )
-
-// socketPath is where frontends connect, in the data folder (the working directory).
-const socketPath = "backend.sock"
 
 // version is set at build time: -ldflags "-X main.version=1.0.0".
 var version = "dev"
@@ -81,12 +77,11 @@ func run(debug bool) int {
 		os.Rename(".log", ".log.1")
 	}
 	// Only one backend per data folder: a second one would fight over the session.
-	if c, err := net.Dial("unix", socketPath); err == nil {
+	if c, err := dialBackend(); err == nil {
 		c.Close()
 		fmt.Fprintln(os.Stderr, "Error: whatsapp-backend is already running in this folder")
 		return exitError
 	}
-	os.Remove(socketPath) // left over from a crash
 	// whatsmeow logs to stdout: into the log file, as there may be no terminal.
 	if f, err := os.OpenFile(".log", os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600); err == nil {
 		os.Stdout = f
@@ -142,11 +137,14 @@ func run(debug bool) int {
 
 	srv := ipc.NewServer(appState)
 	go srv.Run()
-	ln, err := net.Listen("unix", socketPath)
+	ln, err := listenBackend()
 	if err != nil {
-		return fail(logger, exitError, "Listen on "+socketPath+": "+err.Error())
+		return fail(logger, exitError, "Listen on "+ipcTarget+": "+err.Error())
 	}
-	defer ln.Close() // also removes the socket file
+	defer func() {
+		ln.Close() // also removes the socket file on unix
+		cleanupBackend()
+	}()
 	go func() {
 		for {
 			conn, err := ln.Accept()
@@ -159,7 +157,7 @@ func run(debug bool) int {
 			}()
 		}
 	}()
-	logger.Info("Listening on " + socketPath)
+	logger.Info("Listening on " + ipcTarget)
 
 	failed := make(chan error, 1)
 	go func() {

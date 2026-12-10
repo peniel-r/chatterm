@@ -7,6 +7,9 @@
 *.log
 media_cache/
 /whatsapp-tui
+/whatsapp-tui.exe
 /whatsapp-backend
+/whatsapp-backend.exe
 /tui/target/
 *.sock
+*.addr

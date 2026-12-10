@@ -21,6 +21,7 @@ func TestServe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(logger.Close)
 	s := state.New(nil, nil, logger)
 	jid := types.NewJID("491701234567", types.DefaultUserServer)
 	t0 := time.Date(2026, 5, 6, 9, 0, 0, 0, time.Local)

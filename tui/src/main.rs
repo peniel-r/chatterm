@@ -8,8 +8,6 @@ mod ui;
 
 use std::env;
 use std::io::{self, BufRead, BufReader, Write};
-use std::os::unix::net::UnixStream;
-use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Command, ExitCode, Stdio};
 use std::sync::mpsc::{self, Sender};
@@ -29,8 +27,41 @@ const VERSION: &str = match option_env!("WHATSAPP_TUI_VERSION") {
     None => "dev",
 };
 
-/// The backend's socket, in the data folder (the working directory).
-const SOCKET: &str = "backend.sock";
+#[cfg(unix)]
+type IpcStream = std::os::unix::net::UnixStream;
+#[cfg(windows)]
+type IpcStream = std::net::TcpStream;
+
+#[cfg(unix)]
+fn connect_ipc() -> io::Result<IpcStream> {
+    std::os::unix::net::UnixStream::connect("backend.sock")
+}
+
+#[cfg(windows)]
+fn connect_ipc() -> io::Result<IpcStream> {
+    let addr = std::fs::read_to_string("backend.addr")?;
+    let addr = addr.trim();
+    if addr.is_empty() {
+        return Err(io::Error::new(io::ErrorKind::NotFound, "empty backend.addr"));
+    }
+    std::net::TcpStream::connect(addr)
+}
+
+#[cfg(unix)]
+fn detach_process(cmd: &mut Command) {
+    use std::os::unix::process::CommandExt;
+    // Its own process group: Ctrl+C in this terminal must not stop it.
+    cmd.process_group(0);
+}
+
+#[cfg(windows)]
+fn detach_process(cmd: &mut Command) {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    // Its own process group without a console window: Ctrl+C in this terminal must not stop it.
+    cmd.creation_flags(CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW);
+}
 
 const HELP: &str = "WhatsApp in your terminal.
 
@@ -128,23 +159,23 @@ fn main() -> ExitCode {
 }
 
 /// Connects to the backend, starting it first if it is not running.
-fn connect(debug: bool) -> io::Result<UnixStream> {
-    if let Ok(s) = UnixStream::connect(SOCKET) {
+fn connect(debug: bool) -> io::Result<IpcStream> {
+    if let Ok(s) = connect_ipc() {
         return Ok(s);
     }
     let backend = backend_path();
-    // Its own process group: Ctrl+C in this terminal must not stop it.
-    let mut child = Command::new(&backend)
-        .args(debug.then_some("--debug"))
+    let mut cmd = Command::new(&backend);
+    cmd.args(debug.then_some("--debug"))
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .process_group(0)
+        .stderr(Stdio::null());
+    detach_process(&mut cmd);
+    let mut child = cmd
         .spawn()
         .map_err(|e| io::Error::other(format!("could not start {}: {e}", backend.display())))?;
     for _ in 0..100 {
         thread::sleep(Duration::from_millis(100));
-        if let Ok(s) = UnixStream::connect(SOCKET) {
+        if let Ok(s) = connect_ipc() {
             return Ok(s);
         }
         if let Ok(Some(status)) = child.try_wait() {
@@ -160,7 +191,7 @@ fn connect(debug: bool) -> io::Result<UnixStream> {
 
 /// Forwards the backend's events to tx until the connection ends, and returns
 /// the writing half.
-fn start_reader(stream: &UnixStream, tx: &Sender<AppEvent>) -> io::Result<Box<dyn Write>> {
+fn start_reader(stream: &IpcStream, tx: &Sender<AppEvent>) -> io::Result<Box<dyn Write>> {
     let lines = BufReader::new(stream.try_clone()?).lines();
     let tx = tx.clone();
     thread::spawn(move || {
@@ -178,7 +209,7 @@ fn start_reader(stream: &UnixStream, tx: &Sender<AppEvent>) -> io::Result<Box<dy
 
 /// Asks a running backend to stop and waits until it has.
 fn stop() -> ExitCode {
-    let Ok(mut s) = UnixStream::connect(SOCKET) else {
+    let Ok(mut s) = connect_ipc() else {
         eprintln!("whatsapp-backend is not running here");
         return ExitCode::FAILURE;
     };
@@ -188,7 +219,7 @@ fn stop() -> ExitCode {
     }
     for _ in 0..100 {
         thread::sleep(Duration::from_millis(100));
-        if UnixStream::connect(SOCKET).is_err() {
+        if connect_ipc().is_err() {
             println!("whatsapp-backend stopped");
             return ExitCode::SUCCESS;
         }
@@ -202,11 +233,12 @@ fn backend_path() -> PathBuf {
     if let Some(p) = env::var_os("WHATSAPP_BACKEND") {
         return p.into();
     }
+    let bin = format!("whatsapp-backend{}", env::consts::EXE_SUFFIX);
     if let Ok(exe) = env::current_exe() {
-        let p = exe.with_file_name("whatsapp-backend");
+        let p = exe.with_file_name(&bin);
         if p.exists() {
             return p;
         }
     }
-    "whatsapp-backend".into()
+    bin.into()
 }
