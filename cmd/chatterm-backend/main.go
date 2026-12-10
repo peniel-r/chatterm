@@ -20,6 +20,7 @@ import (
 	"github.com/peniel-r/chatterm/internal/client"
 	"github.com/peniel-r/chatterm/internal/db"
 	"github.com/peniel-r/chatterm/internal/ipc"
+	"github.com/peniel-r/chatterm/internal/provider"
 	"github.com/peniel-r/chatterm/internal/state"
 )
 
@@ -135,7 +136,9 @@ func run(debug bool) int {
 	appState.LoadPersisted(msgStore.LoadAllMessages())
 	waClient.AddEventHandler(client.NewEventHandler(appState))
 
-	srv := ipc.NewServer(appState)
+	providers := provider.NewRegistry()
+	providers.Register(client.NewProvider(appState))
+	srv := ipc.NewServer(appState, providers)
 	go srv.Run()
 	ln, err := ipc.Listen()
 	if err != nil {

@@ -247,7 +247,7 @@ func (m *model) selectedChat() (ipc.Chat, bool) {
 
 func (m *model) selectedKey() string {
 	c, _ := m.selectedChat()
-	return c.JID
+	return c.ID
 }
 
 // filterChats keeps the chats whose search text contains every word of query.
@@ -273,7 +273,7 @@ func (m *model) refreshChats() {
 	m.chats = filterChats(m.allChats, m.search)
 	m.selected = max(min(m.selected, len(m.chats)-1), 0)
 	for i, c := range m.chats {
-		if c.JID == key {
+		if c.ID == key {
 			m.selected = i
 		}
 	}
@@ -313,10 +313,10 @@ func (m *model) markSelectedRead() {
 	if m.selected >= len(m.chats) || m.chats[m.selected].Unread == 0 {
 		return
 	}
-	key := m.chats[m.selected].JID
+	key := m.chats[m.selected].ID
 	m.chats[m.selected].Unread = 0
 	for i := range m.allChats {
-		if m.allChats[i].JID == key {
+		if m.allChats[i].ID == key {
 			m.allChats[i].Unread = 0
 		}
 	}

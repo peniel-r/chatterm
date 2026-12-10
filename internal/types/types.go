@@ -1,19 +1,24 @@
 package types
 
-import (
-	"time"
+import "time"
 
-	watypes "go.mau.fi/whatsmeow/types"
-)
+// ChatRef identifies a chat and carries what is needed to create its entry.
+type ChatRef struct {
+	// ID is the namespaced chat ID, "<provider>:<native ID>" (see package provider).
+	ID string
+	// Handle is the short native identifier shown while the chat has no name:
+	// a phone number, a username.
+	Handle  string
+	IsGroup bool
+}
 
 // ChatItem is a sidebar entry representing one conversation.
 type ChatItem struct {
-	JID      watypes.JID
+	ChatRef
 	Name     string
 	LastMsg  string
 	LastTime time.Time
 	Unread   int
-	IsGroup  bool
 	// PinnedAt is when the chat was pinned; zero if it is not pinned.
 	PinnedAt time.Time
 }
@@ -27,7 +32,7 @@ func (c ChatItem) Pinned() bool {
 type Message struct {
 	ID        string
 	Sender    string
-	SenderJID watypes.JID
+	SenderID  string // the sender's native ID ("" if unknown)
 	Content   string // current content (latest edit)
 	Timestamp time.Time
 	FromMe    bool

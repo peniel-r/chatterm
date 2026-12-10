@@ -53,7 +53,8 @@ Everything is Go, in one module:
 |------|----------|
 | `cmd/chatterm-backend` | Background process: whatsmeow session, message store, IPC server |
 | `cmd/chatterm` | Bubble Tea + Lip Gloss frontend (model, view, image drawing, backend connection) |
-| `internal/client` | Connects whatsmeow events to the application state; sending, media, receipts, notifications |
+| `internal/provider` | The `Provider` interface a chat service implements, its capabilities, and the namespaced chat IDs (`wa:<JID>`) |
+| `internal/client` | The WhatsApp provider: connects whatsmeow events to the application state; sending, media, receipts, notifications |
 | `internal/db` | SQLite message store |
 | `internal/ipc` | JSON-lines protocol between backend and TUI |
 | `internal/state` | Shared application state |

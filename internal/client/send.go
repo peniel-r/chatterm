@@ -45,7 +45,7 @@ func SendMessage(s *state.AppState, jid types.JID, text string, replyTo *apptype
 
 // SendReaction reacts to a message; an empty emoji removes the reaction.
 func SendReaction(s *state.AppState, chat types.JID, target apptypes.Message, emoji string) error {
-	sender := target.SenderJID
+	sender := senderJID(target.SenderID)
 	if target.FromMe {
 		sender = types.EmptyJID // whatsmeow then marks the key as our own
 	} else if sender.IsEmpty() {
@@ -55,7 +55,7 @@ func SendReaction(s *state.AppState, chat types.JID, target apptypes.Message, em
 		s.Logger.Error("Failed to send reaction to " + chat.String() + ": " + err.Error())
 		return err
 	}
-	s.SetReaction(chat.String(), target.ID, "me", emoji)
+	s.SetReaction(chatKey(chat), target.ID, "me", emoji)
 	s.Notify()
 	return nil
 }
@@ -129,7 +129,7 @@ func SendEdit(s *state.AppState, chat types.JID, target apptypes.Message, text s
 		s.Logger.Error("Failed to edit message in " + chat.String() + ": " + err.Error())
 		return err
 	}
-	s.EditMessage(chat.String(), target.ID, text, time.Now())
+	s.EditMessage(chatKey(chat), target.ID, text, time.Now())
 	s.Notify()
 	return nil
 }
@@ -157,10 +157,10 @@ func send(s *state.AppState, jid types.JID, out *waE2E.Message, local apptypes.M
 	local.Timestamp = resp.Timestamp
 	local.FromMe = true
 	if s.Client.Store.ID != nil {
-		local.SenderJID = s.Client.Store.ID.ToNonAD()
+		local.SenderID = senderID(s.Client.Store.ID.ToNonAD())
 	}
-	s.AddMessage(jid.String(), local)
-	s.UpdateChat(state.ChatUpdate{JID: jid, LastMsg: local.Content, LastTime: resp.Timestamp})
+	s.AddMessage(chatKey(jid), local)
+	s.UpdateChat(state.ChatUpdate{Ref: chatRef(jid), LastMsg: local.Content, LastTime: resp.Timestamp})
 	s.Notify()
 	return nil
 }
@@ -170,8 +170,8 @@ func senderOf(s *state.AppState, chat types.JID, m apptypes.Message) types.JID {
 	switch {
 	case m.FromMe && s.Client.Store.ID != nil:
 		return s.Client.Store.ID.ToNonAD()
-	case !m.SenderJID.IsEmpty():
-		return m.SenderJID.ToNonAD()
+	case m.SenderID != "":
+		return senderJID(m.SenderID).ToNonAD()
 	}
 	return chat
 }

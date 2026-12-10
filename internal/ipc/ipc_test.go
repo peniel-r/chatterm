@@ -10,8 +10,9 @@ import (
 	"time"
 
 	"github.com/StarGames2025/Logger"
-	"go.mau.fi/whatsmeow/types"
 
+	"github.com/peniel-r/chatterm/internal/client"
+	"github.com/peniel-r/chatterm/internal/provider"
 	"github.com/peniel-r/chatterm/internal/state"
 	apptypes "github.com/peniel-r/chatterm/internal/types"
 )
@@ -23,13 +24,16 @@ func TestServe(t *testing.T) {
 	}
 	t.Cleanup(logger.Close)
 	s := state.New(nil, nil, logger)
-	jid := types.NewJID("491701234567", types.DefaultUserServer)
+	chat := provider.Key(provider.WhatsApp, "491701234567@s.whatsapp.net")
+	ref := apptypes.ChatRef{ID: chat, Handle: "491701234567"}
 	t0 := time.Date(2026, 5, 6, 9, 0, 0, 0, time.Local)
-	s.UpdateChat(state.ChatUpdate{JID: jid, Name: "Alice", LastTime: t0, Unread: 2})
-	s.AddMessage(jid.String(), apptypes.Message{ID: "m1", Sender: "Alice", Content: "hi", Timestamp: t0,
+	s.UpdateChat(state.ChatUpdate{Ref: ref, Name: "Alice", LastTime: t0, Unread: 2})
+	s.AddMessage(chat, apptypes.Message{ID: "m1", Sender: "Alice", Content: "hi", Timestamp: t0,
 		Reactions: map[string]string{"a": "👍", "b": "👍", "c": "❤️"}})
 
-	srv := NewServer(s)
+	reg := provider.NewRegistry()
+	reg.Register(client.NewProvider(s))
+	srv := NewServer(s, reg)
 	go srv.Run()
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
@@ -56,23 +60,23 @@ func TestServe(t *testing.T) {
 
 	send(Request{Cmd: "chats"})
 	e := next("chats")
-	if len(e.Chats) != 1 || e.Chats[0].Name != "Alice" || e.Chats[0].Unread != 2 || e.Chats[0].JID != jid.String() {
+	if len(e.Chats) != 1 || e.Chats[0].Name != "Alice" || e.Chats[0].Unread != 2 || e.Chats[0].ID != chat || e.Chats[0].Provider != provider.WhatsApp {
 		t.Fatalf("chats = %+v", e.Chats)
 	}
 
-	send(Request{Cmd: "messages", Chat: jid.String()})
+	send(Request{Cmd: "messages", Chat: chat})
 	e = next("messages")
 	if len(e.Messages) != 1 || e.Messages[0].Content != "hi" || e.Messages[0].Time != "09:00" || e.Messages[0].Reactions != "👍 2  ❤️" {
 		t.Fatalf("messages = %+v", e.Messages)
 	}
 
-	send(Request{Cmd: "mark_read", Chat: jid.String()})
+	send(Request{Cmd: "mark_read", Chat: chat})
 	send(Request{Cmd: "chats"})
 	if e = next("chats"); e.Chats[0].Unread != 0 {
 		t.Fatalf("unread after mark_read = %d", e.Chats[0].Unread)
 	}
 
-	send(Request{Cmd: "react", Chat: jid.String(), Msg: "missing"})
+	send(Request{Cmd: "react", Chat: chat, Msg: "missing"})
 	next("error")
 
 	// State changes reach every connected frontend.
@@ -106,20 +110,77 @@ func TestServe(t *testing.T) {
 	in2W.Close()
 }
 
-func TestDisplayName(t *testing.T) {
-	cases := []struct {
-		jid, name, want string
-	}{
-		{"491701234567@s.whatsapp.net", "Ruth", "Ruth"},
-		{"491701234567@s.whatsapp.net", "491701234567", "+491701234567"},
-		{"164810914304158@lid", "164810914304158", "Unknown contact"},
-		{"4915227678271-1377032213@g.us", "4915227678271-1377032213", "Unnamed group"},
+// fakeService is a second chat service that can only send plain text.
+type fakeService struct {
+	provider.Provider // other methods are not used and would panic
+	sent              chan string
+}
+
+func (f *fakeService) ID() string   { return "fake" }
+func (f *fakeService) Name() string { return "Fake" }
+func (f *fakeService) Capabilities() provider.Capabilities {
+	return provider.Capabilities{}
+}
+func (f *fakeService) DisplayName(c apptypes.ChatItem) string { return "fake:" + c.Name }
+func (f *fakeService) SenderName(apptypes.Message) string     { return "" }
+func (f *fakeService) SendMessage(chat, text string, _ *apptypes.Message) error {
+	f.sent <- chat + "|" + text
+	return nil
+}
+
+// Requests go to the provider that owns the chat's prefix, and features the
+// provider lacks are refused before it is called.
+func TestRoutingAndCapabilities(t *testing.T) {
+	logger, err := Logger.NewLogger(Logger.ERROR, filepath.Join(t.TempDir(), "test.log"), false)
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, tc := range cases {
-		jid, _ := types.ParseJID(tc.jid)
-		c := apptypes.ChatItem{JID: jid, Name: tc.name, IsGroup: jid.Server == types.GroupServer}
-		if got := displayName(c); got != tc.want {
-			t.Errorf("displayName(%s, %q) = %q, want %q", tc.jid, tc.name, got, tc.want)
+	t.Cleanup(logger.Close)
+	s := state.New(nil, nil, logger)
+	svc := &fakeService{sent: make(chan string, 1)}
+	reg := provider.NewRegistry()
+	reg.Register(client.NewProvider(s))
+	reg.Register(svc)
+	s.UpdateChat(state.ChatUpdate{Ref: apptypes.ChatRef{ID: "fake:room:1", Handle: "room"}, Name: "Room", LastTime: time.Now()})
+	s.UpdateChat(state.ChatUpdate{Ref: apptypes.ChatRef{ID: "gone:x", Handle: "x"}, Name: "Orphan", LastTime: time.Now()})
+
+	var got []Event
+	emit := func(e Event) { got = append(got, e) }
+	last := func() Event { return got[len(got)-1] }
+
+	handle(s, reg, Request{Cmd: "chats"}, emit)
+	e := last()
+	if len(e.Chats) != 1 || e.Chats[0].Name != "fake:Room" || e.Chats[0].Provider != "fake" {
+		t.Fatalf("chats must be named by their provider, and chats of unknown services left out: %+v", e.Chats)
+	}
+	if len(e.Providers) != 2 || e.Providers[0].ID != "wa" || !e.Providers[0].Capabilities.Edit || e.Providers[1].Capabilities.Edit {
+		t.Fatalf("providers = %+v", e.Providers)
+	}
+
+	handle(s, reg, Request{Cmd: "send", Chat: "fake:room:1", Text: "hi"}, emit)
+	select {
+	case v := <-svc.sent:
+		if v != "room:1|hi" {
+			t.Fatalf("provider got %q, want the native chat ID without prefix", v)
 		}
+	case <-time.After(time.Second):
+		t.Fatal("send did not reach the provider")
+	}
+
+	for _, req := range []Request{
+		{Cmd: "react", Chat: "fake:room:1", Msg: "m", Emoji: "👍"},
+		{Cmd: "edit", Chat: "fake:room:1", Msg: "m", Text: "x"},
+		{Cmd: "send_file", Chat: "fake:room:1", Path: "f"},
+		{Cmd: "send", Chat: "fake:room:1", Text: "x", ReplyTo: "m"},
+		{Cmd: "send", Chat: "gone:x", Text: "x"},
+		{Cmd: "send", Chat: "no-prefix", Text: "x"},
+	} {
+		handle(s, reg, req, emit)
+		if e := last(); e.Type != "error" {
+			t.Errorf("%s %s: got %+v, want an error", req.Cmd, req.Chat, e)
+		}
+	}
+	if !strings.Contains(got[len(got)-6].Text, "Fake does not support") {
+		t.Errorf("refusal should name the provider: %q", got[len(got)-6].Text)
 	}
 }

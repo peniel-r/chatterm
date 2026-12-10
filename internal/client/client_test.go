@@ -61,7 +61,7 @@ func protocol(t waE2E.ProtocolMessage_Type, target string, edited *waE2E.Message
 
 func TestLiveEditAndRevoke(t *testing.T) {
 	s := state.New(nil, nil, testLogger)
-	key := chat.String()
+	key := chatKey(chat)
 
 	handleLiveMessage(s, event("A", start, &waE2E.Message{Conversation: proto.String("hello")}))
 	handleLiveMessage(s, event("E1", start.Add(time.Minute),
@@ -110,7 +110,7 @@ func TestEncryptedEdit(t *testing.T) {
 		SecretEncType:    waE2E.SecretEncryptedMessage_MESSAGE_EDIT.Enum(),
 	}}))
 
-	msgs := s.Messages(chat.String())
+	msgs := s.Messages(chatKey(chat))
 	if len(msgs) != 1 || msgs[0].Content != "fixed typo" || len(msgs[0].Edits) != 1 || msgs[0].Edits[0].Content != "fixd typo" {
 		t.Fatalf("encrypted edit not applied: %+v", msgs)
 	}
@@ -119,7 +119,7 @@ func TestEncryptedEdit(t *testing.T) {
 func TestRevokeOfUnknownMessage(t *testing.T) {
 	s := state.New(nil, nil, testLogger)
 	handleLiveMessage(s, event("R", start, protocol(waE2E.ProtocolMessage_REVOKE, "missing", nil)))
-	msgs := s.Messages(chat.String())
+	msgs := s.Messages(chatKey(chat))
 	if len(msgs) != 1 || msgs[0].ID != "missing" || !msgs[0].Deleted || msgs[0].Sender != "Alice" {
 		t.Fatalf("expected a deleted placeholder: %+v", msgs)
 	}
@@ -170,7 +170,7 @@ func TestHistoryNewestFirstKeepsEditsAndDeletes(t *testing.T) {
 	}
 	processHistoryConversation(s, conv, nil)
 
-	msgs := s.Messages(chat.String())
+	msgs := s.Messages(chatKey(chat))
 	if len(msgs) != 2 {
 		t.Fatalf("expected 2 messages, got %+v", msgs)
 	}
@@ -194,12 +194,12 @@ func TestReactionsAttachToTheirMessage(t *testing.T) {
 	handleLiveMessage(s, event("R1", start.Add(time.Minute), reaction("A", "👍")))
 	handleLiveMessage(s, event("R2", start.Add(2*time.Minute), reaction("unknown", "🎉")))
 
-	msgs := s.Messages(chat.String())
+	msgs := s.Messages(chatKey(chat))
 	if len(msgs) != 1 || msgs[0].Reactions[chat.String()] != "👍" {
 		t.Fatalf("reaction should be on message A and not a message itself: %+v", msgs)
 	}
 	handleLiveMessage(s, event("R3", start.Add(3*time.Minute), reaction("A", "")))
-	if r := s.Messages(chat.String())[0].Reactions; len(r) != 0 {
+	if r := s.Messages(chatKey(chat))[0].Reactions; len(r) != 0 {
 		t.Fatalf("empty reaction should remove it: %v", r)
 	}
 }
@@ -213,7 +213,7 @@ func TestReplyKeepsQuote(t *testing.T) {
 			QuotedMessage: &waE2E.Message{Conversation: proto.String("lunch?")},
 		},
 	}}))
-	if m := s.Messages(chat.String())[0]; m.Content != "sure" || m.Quote != "Alice: lunch?" {
+	if m := s.Messages(chatKey(chat))[0]; m.Content != "sure" || m.Quote != "Alice: lunch?" {
 		t.Fatalf("quote not kept: %+v", m)
 	}
 }
@@ -228,7 +228,7 @@ func TestHistoryReactions(t *testing.T) {
 	processHistoryConversation(s, &waHistorySync.Conversation{
 		ID: proto.String(chat.String()), Messages: []*waHistorySync.HistorySyncMsg{msg},
 	}, nil)
-	r := s.Messages(chat.String())[0].Reactions
+	r := s.Messages(chatKey(chat))[0].Reactions
 	if r["me"] != "❤️" || r[chat.String()] != "👍" {
 		t.Fatalf("history reactions lost: %v", r)
 	}

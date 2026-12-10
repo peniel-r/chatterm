@@ -33,7 +33,7 @@ func LoadChats(s *state.AppState, ctx context.Context) error {
 	for jid, info := range contacts {
 		name := firstNonEmpty(info.FullName, info.PushName, info.BusinessName)
 		jid = canonicalJID(s, jid)
-		s.MergeChat(apptypes.ChatItem{JID: jid, Name: name, IsGroup: jid.Server == types.GroupServer})
+		s.MergeChat(apptypes.ChatItem{ChatRef: chatRef(jid), Name: name})
 	}
 
 	// 3. Joined groups.
@@ -42,7 +42,7 @@ func LoadChats(s *state.AppState, ctx context.Context) error {
 		s.Logger.Warning("Failed to load groups: " + groupErr.Error())
 	}
 	for _, g := range groups {
-		s.MergeChat(apptypes.ChatItem{JID: g.JID, Name: g.Name, IsGroup: true})
+		s.MergeChat(apptypes.ChatItem{ChatRef: chatRef(g.JID), Name: g.Name})
 	}
 
 	// Prefer the name saved in the address book for direct chats, and persist
@@ -51,8 +51,8 @@ func LoadChats(s *state.AppState, ctx context.Context) error {
 		if c.IsGroup {
 			continue
 		}
-		if name := resolveContactName(s, ctx, c.JID); name != "" && name != c.Name && !state.IsNumeric(name) {
-			s.SetChatName(c.JID, name)
+		if name := resolveContactName(s, ctx, jidOf(c.ID)); name != "" && name != c.Name && !state.IsNumeric(name) {
+			s.SetChatName(c.ID, name)
 		}
 	}
 
@@ -72,9 +72,10 @@ func applyStoredPins(s *state.AppState, ctx context.Context) {
 		return
 	}
 	for _, c := range s.ChatList() {
-		ids := []types.JID{c.JID}
-		if c.JID.Server == types.DefaultUserServer && s.Client.Store.LIDs != nil {
-			if lid, err := s.Client.Store.LIDs.GetLIDForPN(ctx, c.JID); err == nil && !lid.IsEmpty() {
+		jid := jidOf(c.ID)
+		ids := []types.JID{jid}
+		if jid.Server == types.DefaultUserServer && s.Client.Store.LIDs != nil {
+			if lid, err := s.Client.Store.LIDs.GetLIDForPN(ctx, jid); err == nil && !lid.IsEmpty() {
 				ids = append(ids, lid)
 			}
 		}
@@ -87,7 +88,7 @@ func applyStoredPins(s *state.AppState, ctx context.Context) {
 			}
 		}
 		if found {
-			s.SetPinned(c.JID, pinned, time.Time{})
+			s.SetPinned(c.ChatRef, pinned, time.Time{})
 		}
 	}
 }
@@ -101,7 +102,7 @@ func setupSelfChat(s *state.AppState) {
 	if pn := s.Client.Store.PushName; pn != "" {
 		name = pn + " (You)"
 	}
-	s.SetSelfChat(s.Client.Store.ID.ToNonAD(), name)
+	s.SetSelfChat(chatRef(s.Client.Store.ID.ToNonAD()), name)
 }
 
 // resolveContactName tries multiple sources to find a human-readable name for a JID.
@@ -114,7 +115,7 @@ func resolveContactName(s *state.AppState, ctx context.Context, jid types.JID) s
 		}
 	}
 	// Fall back to the sender name of the most recent incoming message.
-	if name := s.DB.ResolveNameFromMessages(jid.String()); !state.IsNumeric(name) {
+	if name := s.DB.ResolveNameFromMessages(chatKey(jid)); !state.IsNumeric(name) {
 		return name
 	}
 	return ""

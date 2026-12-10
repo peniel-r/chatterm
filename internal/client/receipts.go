@@ -18,10 +18,11 @@ func SendReadReceipts(s *state.AppState, chat types.JID, n int) {
 	}
 	// WhatsApp takes one receipt per sender (it matters in groups).
 	bySender := map[types.JID][]types.MessageID{}
-	msgs := s.Messages(chat.String())
+	msgs := s.Messages(chatKey(chat))
 	for i := len(msgs) - 1; i >= 0 && n > 0; i-- {
 		if m := msgs[i]; !m.FromMe && !m.IsPlaceholder() {
-			bySender[m.SenderJID] = append(bySender[m.SenderJID], m.ID)
+			sender := senderJID(m.SenderID)
+			bySender[sender] = append(bySender[sender], m.ID)
 			n--
 		}
 	}

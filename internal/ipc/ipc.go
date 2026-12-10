@@ -2,7 +2,9 @@
 // connection (a Unix socket): a frontend writes one request per line and
 // reads events. Any number of frontends can be connected, or none.
 // Values are sent ready to show (display names, formatted times), so the
-// frontend holds no WhatsApp logic.
+// frontend holds no logic of any chat service: chats are addressed by their
+// namespaced ID ("wa:..."), and the Server routes each request to the provider
+// that owns the chat.
 package ipc
 
 import (
@@ -15,9 +17,7 @@ import (
 	"sync"
 	"time"
 
-	watypes "go.mau.fi/whatsmeow/types"
-
-	"github.com/peniel-r/chatterm/internal/client"
+	"github.com/peniel-r/chatterm/internal/provider"
 	"github.com/peniel-r/chatterm/internal/state"
 	apptypes "github.com/peniel-r/chatterm/internal/types"
 )
@@ -47,17 +47,27 @@ type Event struct {
 	Chat         string    `json:"chat,omitempty"`
 	Messages     []Message `json:"messages,omitempty"`
 	Text         string    `json:"text,omitempty"`
+	// Providers (sent with chats) lists the chat services and what they support.
+	Providers []ProviderInfo `json:"providers,omitempty"`
+}
+
+// ProviderInfo describes one chat service.
+type ProviderInfo struct {
+	ID           string                `json:"id"`
+	Name         string                `json:"name"`
+	Capabilities provider.Capabilities `json:"capabilities"`
 }
 
 // Chat is a chat list entry.
 type Chat struct {
-	JID     string `json:"jid"`
-	Name    string `json:"name"`   // display name
-	Search  string `json:"search"` // lower-case text the search matches against
-	Time    string `json:"time"`   // last activity, "" if unknown
-	Unread  int    `json:"unread"`
-	IsGroup bool   `json:"group"`
-	Pinned  bool   `json:"pinned"`
+	ID       string `json:"id"` // namespaced chat ID
+	Provider string `json:"provider"`
+	Name     string `json:"name"`   // display name
+	Search   string `json:"search"` // lower-case text the search matches against
+	Time     string `json:"time"`   // last activity, "" if unknown
+	Unread   int    `json:"unread"`
+	IsGroup  bool   `json:"group"`
+	Pinned   bool   `json:"pinned"`
 }
 
 // Message is a chat message.
@@ -85,6 +95,7 @@ type Version struct {
 // Server serves one AppState to all connected frontends.
 type Server struct {
 	s        *state.AppState
+	reg      *provider.Registry
 	mu       sync.Mutex
 	clients  map[*func(Event)]struct{}
 	joined   chan struct{} // signalled when a frontend connects
@@ -92,8 +103,8 @@ type Server struct {
 	stopOnce sync.Once
 }
 
-func NewServer(s *state.AppState) *Server {
-	return &Server{s: s, clients: map[*func(Event)]struct{}{}, joined: make(chan struct{}, 1), shutdown: make(chan struct{})}
+func NewServer(s *state.AppState, reg *provider.Registry) *Server {
+	return &Server{s: s, reg: reg, clients: map[*func(Event)]struct{}{}, joined: make(chan struct{}, 1), shutdown: make(chan struct{})}
 }
 
 // Run forwards state changes to every connected frontend. It never returns.
@@ -168,59 +179,104 @@ func (srv *Server) Serve(in io.Reader, out io.Writer) error {
 			srv.stopOnce.Do(func() { close(srv.shutdown) })
 			continue
 		}
-		handle(srv.s, req, emit)
+		handle(srv.s, srv.reg, req, emit)
 	}
 	return sc.Err()
 }
 
-func handle(s *state.AppState, req Request, emit func(Event)) {
+func handle(s *state.AppState, reg *provider.Registry, req Request, emit func(Event)) {
+	fail := func(text string) { emit(Event{Type: "error", Text: "Error: " + text}) }
 	// Sending blocks on the network: run it in the background and report back.
 	report := func(ok string, f func() error) {
 		go func() {
 			if err := f(); err != nil {
-				emit(Event{Type: "error", Text: "Error: " + err.Error()})
+				fail(err.Error())
 				return
 			}
 			emit(Event{Type: "status", Text: ok})
 		}()
 	}
-	jid, _ := watypes.ParseJID(req.Chat)
 
 	switch req.Cmd {
 	case "chats":
-		emit(Event{Type: "chats", Chats: chats(s), Connected: s.Connected(), LoggedOut: s.LoggedOut(), ReadReceipts: s.ReadReceipts(), QR: s.QR()})
+		emit(Event{Type: "chats", Chats: chats(s, reg), Providers: providers(reg), Connected: s.Connected(), LoggedOut: s.LoggedOut(), ReadReceipts: s.ReadReceipts(), QR: s.QR()})
+		return
 	case "messages":
 		c, _ := s.Chat(req.Chat)
-		emit(Event{Type: "messages", Chat: req.Chat, Messages: messages(s, req.Chat, c.IsGroup)})
-	case "mark_read":
-		client.SendReadReceipts(s, jid, s.MarkRead(req.Chat))
+		emit(Event{Type: "messages", Chat: req.Chat, Messages: messages(s, reg, req.Chat, c.IsGroup)})
+		return
 	case "set_read_receipts":
 		s.SetReadReceipts(req.On)
+		return
+	case "mark_read", "send", "react", "edit", "send_file":
+	default:
+		fail("unknown command " + req.Cmd)
+		return
+	}
+
+	// The rest acts on one chat: its provider does the work.
+	p, native, err := reg.ForChat(req.Chat)
+	if err != nil {
+		fail(err.Error())
+		return
+	}
+	caps := p.Capabilities()
+	unsupported := func(what string) { fail(p.Name() + " does not support " + what) }
+
+	switch req.Cmd {
+	case "mark_read":
+		n := s.MarkRead(req.Chat)
+		if caps.ReadReceipts {
+			p.MarkRead(native, n)
+		}
 	case "send":
 		var replyTo *apptypes.Message
 		if req.ReplyTo != "" {
+			if !caps.Reply {
+				unsupported("replies")
+				return
+			}
 			replyTo = find(s, req.Chat, req.ReplyTo)
 		}
-		report("Sent ✓", func() error { return client.SendMessage(s, jid, req.Text, replyTo) })
+		report("Sent ✓", func() error { return p.SendMessage(native, req.Text, replyTo) })
 	case "react":
-		target := find(s, req.Chat, req.Msg)
-		if target == nil {
-			emit(Event{Type: "error", Text: "Error: message not found"})
+		if !caps.React {
+			unsupported("reactions")
 			return
 		}
-		report("Reacted ✓", func() error { return client.SendReaction(s, jid, *target, req.Emoji) })
+		target := find(s, req.Chat, req.Msg)
+		if target == nil {
+			fail("message not found")
+			return
+		}
+		report("Reacted ✓", func() error { return p.SendReaction(native, *target, req.Emoji) })
 	case "edit":
-		target := find(s, req.Chat, req.Msg)
-		if target == nil {
-			emit(Event{Type: "error", Text: "Error: message not found"})
+		if !caps.Edit {
+			unsupported("editing messages")
 			return
 		}
-		report("Edited ✓", func() error { return client.SendEdit(s, jid, *target, req.Text) })
+		target := find(s, req.Chat, req.Msg)
+		if target == nil {
+			fail("message not found")
+			return
+		}
+		report("Edited ✓", func() error { return p.SendEdit(native, *target, req.Text) })
 	case "send_file":
-		report("Sent ✓", func() error { return client.SendFile(s, jid, req.Path) })
-	default:
-		emit(Event{Type: "error", Text: "unknown command " + req.Cmd})
+		if !caps.Files {
+			unsupported("sending files")
+			return
+		}
+		report("Sent ✓", func() error { return p.SendFile(native, req.Path) })
 	}
+}
+
+func providers(reg *provider.Registry) []ProviderInfo {
+	all := reg.All()
+	out := make([]ProviderInfo, len(all))
+	for i, p := range all {
+		out[i] = ProviderInfo{ID: p.ID(), Name: p.Name(), Capabilities: p.Capabilities()}
+	}
+	return out
 }
 
 func find(s *state.AppState, chat, id string) *apptypes.Message {
@@ -232,31 +288,37 @@ func find(s *state.AppState, chat, id string) *apptypes.Message {
 	return nil
 }
 
-func chats(s *state.AppState) []Chat {
+func chats(s *state.AppState, reg *provider.Registry) []Chat {
 	list := s.ChatList()
-	out := make([]Chat, len(list))
-	for i, c := range list {
-		name := displayName(c)
-		out[i] = Chat{
-			JID:     c.JID.String(),
-			Name:    name,
-			Search:  strings.ToLower(name + " " + c.Name + " " + c.JID.User),
-			Time:    chatTime(c.LastTime, time.Now()),
-			Unread:  c.Unread,
-			IsGroup: c.IsGroup,
-			Pinned:  c.Pinned(),
+	out := make([]Chat, 0, len(list))
+	for _, c := range list {
+		p, _, err := reg.ForChat(c.ID)
+		if err != nil {
+			continue // a chat of a service that is not running
 		}
+		name := p.DisplayName(c)
+		out = append(out, Chat{
+			ID:       c.ID,
+			Provider: p.ID(),
+			Name:     name,
+			Search:   strings.ToLower(name + " " + c.Name + " " + c.Handle),
+			Time:     chatTime(c.LastTime, time.Now()),
+			Unread:   c.Unread,
+			IsGroup:  c.IsGroup,
+			Pinned:   c.Pinned(),
+		})
 	}
 	return out
 }
 
-func messages(s *state.AppState, chat string, group bool) []Message {
+func messages(s *state.AppState, reg *provider.Registry, chat string, group bool) []Message {
 	msgs := s.Messages(chat)
+	p, _, _ := reg.ForChat(chat) // nil for an unknown service: senders keep their stored names
 	out := make([]Message, len(msgs))
 	for i, m := range msgs {
 		sender := m.Sender
-		if group && !m.FromMe {
-			if name := s.ContactName(m.SenderJID); name != "" {
+		if group && !m.FromMe && p != nil {
+			if name := p.SenderName(m); name != "" {
 				sender = name
 			}
 		}
@@ -280,23 +342,6 @@ func messages(s *state.AppState, chat string, group bool) []Message {
 		}
 	}
 	return out
-}
-
-// displayName is the name shown for a chat. Chats without a known name show
-// their phone number, or a label if not even that is known (LIDs are
-// anonymous IDs, not phone numbers).
-func displayName(c apptypes.ChatItem) string {
-	switch {
-	case state.HasRealName(c):
-		return c.Name
-	case c.IsGroup:
-		return "Unnamed group"
-	case c.JID.Server == watypes.HiddenUserServer:
-		return "Unknown contact"
-	case c.JID.User != "":
-		return "+" + c.JID.User
-	}
-	return c.Name
 }
 
 // chatTime is the time for today's chats, the weekday within a week and the

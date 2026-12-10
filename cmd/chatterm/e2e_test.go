@@ -105,7 +105,7 @@ func TestE2ELatency(t *testing.T) {
 	defer func() { p.Send(tea.Quit()); <-done }()
 
 	chat := func(jid, name string) ipc.Chat {
-		return ipc.Chat{JID: jid, Name: name, Search: strings.ToLower(name), Time: "09:00"}
+		return ipc.Chat{ID: jid, Name: name, Search: strings.ToLower(name), Time: "09:00"}
 	}
 	p.Send(backendMsg(ipc.Event{Type: "chats", Connected: true, Chats: []ipc.Chat{chat("1", "Alice"), chat("2", "Bob")}}))
 	p.Send(backendMsg(ipc.Event{Type: "messages", Chat: "1", Messages: base}))

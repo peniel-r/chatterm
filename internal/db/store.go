@@ -9,13 +9,16 @@ import (
 
 	"github.com/StarGames2025/Logger"
 	_ "github.com/mattn/go-sqlite3"
-	watypes "go.mau.fi/whatsmeow/types"
 
 	"github.com/peniel-r/chatterm/internal/types"
 )
 
 // MediaCacheDir is where downloaded images are stored.
 const MediaCacheDir = "media_cache"
+
+// Chat IDs are namespaced ("wa:491701234567@s.whatsapp.net", see package
+// provider). The columns chats.jid and chat_jid keep their original names from
+// when WhatsApp was the only service; sender_jid holds the sender's native ID.
 
 // Store wraps the SQLite message database. All methods are safe to call on a
 // nil *Store, in which case they do nothing (persistence is optional).
@@ -68,6 +71,41 @@ var migrations = []struct{ table, column, def string }{
 	{"messages", "quote", "TEXT NOT NULL DEFAULT ''"},
 	// JSON object; '' = none known yet, so a re-delivered copy never clears them.
 	{"messages", "reactions", "TEXT NOT NULL DEFAULT ''"},
+	{"chats", "handle", "TEXT NOT NULL DEFAULT ''"},
+}
+
+// namespaceIDsVersion is the PRAGMA user_version of a database whose chat IDs
+// carry a provider prefix. Databases from before that only hold WhatsApp chats.
+const namespaceIDsVersion = 1
+
+// namespaceLegacyIDs gives the chat IDs of an old database the "wa:" prefix and
+// fills in the handle (the part of the JID before '@'). It runs once, in one
+// transaction, so a crash cannot leave half the rows prefixed.
+func namespaceLegacyIDs(database *sql.DB) error {
+	tx, err := database.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback() //nolint:errcheck // no-op after Commit
+	var version int
+	if err := tx.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
+		return err
+	}
+	if version >= namespaceIDsVersion {
+		return nil
+	}
+	for _, stmt := range []string{
+		`UPDATE chats SET handle = CASE WHEN instr(jid, '@') > 0 THEN substr(jid, 1, instr(jid, '@') - 1) ELSE jid END WHERE handle = ''`,
+		`UPDATE chats SET jid = 'wa:' || jid`,
+		`UPDATE messages SET chat_jid = 'wa:' || chat_jid`,
+		`UPDATE message_edits SET chat_jid = 'wa:' || chat_jid`,
+		fmt.Sprintf(`PRAGMA user_version = %d`, namespaceIDsVersion),
+	} {
+		if _, err := tx.Exec(stmt); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 // NewStore opens (or creates) the message database and returns a Store.
@@ -89,6 +127,10 @@ func NewStore(logger *Logger.Logger) (*Store, error) {
 			database.Close()
 			return nil, fmt.Errorf("migrate %s.%s: %w", mig.table, mig.column, err)
 		}
+	}
+	if err = namespaceLegacyIDs(database); err != nil {
+		database.Close()
+		return nil, fmt.Errorf("namespace chat IDs: %w", err)
 	}
 	logger.Info("Message database initialised successfully")
 
@@ -141,32 +183,33 @@ func (s *Store) exec(what string, query string, args ...any) {
 
 // ── Chats ─────────────────────────────────────────────────────────────────────
 
-// UpsertChat inserts or updates a chat record. An empty name keeps the stored
-// name, and the last message is only replaced by a newer one.
-func (s *Store) UpsertChat(jid string, name string, isGroup bool, lastMsg string, lastTs time.Time) {
+// UpsertChat inserts or updates a chat record. An empty name or handle keeps
+// the stored one, and the last message is only replaced by a newer one.
+func (s *Store) UpsertChat(id, handle, name string, isGroup bool, lastMsg string, lastTs time.Time) {
 	if s == nil || s.db == nil {
 		return
 	}
 	s.exec("upsert chat",
-		`INSERT INTO chats(jid, name, is_group, last_msg, last_ts) VALUES(?,?,?,?,?)
+		`INSERT INTO chats(jid, handle, name, is_group, last_msg, last_ts) VALUES(?,?,?,?,?,?)
 		 ON CONFLICT(jid) DO UPDATE SET
+		   handle   = CASE WHEN excluded.handle != '' THEN excluded.handle ELSE handle END,
 		   name     = CASE WHEN excluded.name != '' THEN excluded.name ELSE name END,
 		   is_group = excluded.is_group,
 		   last_msg = CASE WHEN excluded.last_ts >= last_ts THEN excluded.last_msg ELSE last_msg END,
 		   last_ts  = CASE WHEN excluded.last_ts >= last_ts THEN excluded.last_ts  ELSE last_ts  END`,
-		jid, name, boolInt(isGroup), lastMsg, unixOrZero(lastTs),
+		id, handle, name, boolInt(isGroup), lastMsg, unixOrZero(lastTs),
 	)
 }
 
 // SetPinned stores when a chat was pinned (zero time = not pinned).
-func (s *Store) SetPinned(jid string, pinnedAt time.Time) {
+func (s *Store) SetPinned(id string, pinnedAt time.Time) {
 	if s == nil || s.db == nil {
 		return
 	}
 	s.exec("set pinned",
 		`INSERT INTO chats(jid, pinned_at) VALUES(?, ?)
 		 ON CONFLICT(jid) DO UPDATE SET pinned_at = excluded.pinned_at`,
-		jid, unixOrZero(pinnedAt),
+		id, unixOrZero(pinnedAt),
 	)
 }
 
@@ -176,7 +219,7 @@ func (s *Store) LoadChats() []types.ChatItem {
 		return nil
 	}
 	rows, err := s.db.Query(
-		`SELECT jid, name, is_group, last_msg, last_ts, pinned_at FROM chats ORDER BY last_ts DESC`,
+		`SELECT jid, handle, name, is_group, last_msg, last_ts, pinned_at FROM chats ORDER BY last_ts DESC`,
 	)
 	if err != nil {
 		s.logger.Error("Failed to load chats: " + err.Error())
@@ -185,20 +228,15 @@ func (s *Store) LoadChats() []types.ChatItem {
 	defer rows.Close()
 	var items []types.ChatItem
 	for rows.Next() {
-		var jidStr, name, lastMsg string
+		var id, handle, name, lastMsg string
 		var isGroup int
 		var lastTs, pinnedAt int64
-		if err := rows.Scan(&jidStr, &name, &isGroup, &lastMsg, &lastTs, &pinnedAt); err != nil {
-			continue
-		}
-		jid, err := watypes.ParseJID(jidStr)
-		if err != nil {
+		if err := rows.Scan(&id, &handle, &name, &isGroup, &lastMsg, &lastTs, &pinnedAt); err != nil {
 			continue
 		}
 		items = append(items, types.ChatItem{
-			JID:      jid,
+			ChatRef:  types.ChatRef{ID: id, Handle: handle, IsGroup: isGroup != 0},
 			Name:     name,
-			IsGroup:  isGroup != 0,
 			LastMsg:  lastMsg,
 			LastTime: fromUnix(lastTs),
 			PinnedAt: fromUnix(pinnedAt),
@@ -232,7 +270,7 @@ func (s *Store) PersistMessage(chatJID string, msg types.Message) {
 		   reactions   = CASE WHEN excluded.reactions   != '' THEN excluded.reactions   ELSE reactions   END,
 		   deleted     = MAX(deleted, excluded.deleted),
 		   deleted_at  = CASE WHEN deleted_at = 0 THEN excluded.deleted_at ELSE deleted_at END`,
-		msg.ID, chatJID, jidString(msg.SenderJID), msg.Sender, msg.Content,
+		msg.ID, chatJID, msg.SenderID, msg.Sender, msg.Content,
 		msg.Timestamp.Unix(), boolInt(msg.FromMe), msg.ImagePath,
 		boolInt(msg.Deleted), unixOrZero(msg.DeletedAt), unixOrZero(msg.EditedAt),
 		msg.Quote, reactionsJSON(msg.Reactions),
@@ -258,7 +296,7 @@ func (s *Store) MoveChat(from, to string, msgs []types.Message) {
 		if _, err = tx.Exec(
 			`INSERT OR REPLACE INTO messages(id, chat_jid, sender_jid, sender_name, content, timestamp, from_me, image_path, deleted, deleted_at, edited_at, quote, reactions)
 			 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-			m.ID, to, jidString(m.SenderJID), m.Sender, m.Content,
+			m.ID, to, m.SenderID, m.Sender, m.Content,
 			m.Timestamp.Unix(), boolInt(m.FromMe), m.ImagePath,
 			boolInt(m.Deleted), unixOrZero(m.DeletedAt), unixOrZero(m.EditedAt),
 			m.Quote, reactionsJSON(m.Reactions),
@@ -367,7 +405,7 @@ func (s *Store) LoadAllMessages() map[string][]types.Message {
 			&fromMe, &m.ImagePath, &deleted, &deletedAt, &editedAt, &m.Quote, &reactions); err != nil {
 			continue
 		}
-		m.SenderJID, _ = watypes.ParseJID(senderJID)
+		m.SenderID = senderJID
 		m.Timestamp = time.Unix(ts, 0)
 		m.FromMe = fromMe != 0
 		m.Deleted = deleted != 0
@@ -480,11 +518,4 @@ func reactionsJSON(r map[string]string) string {
 	}
 	b, _ := json.Marshal(r)
 	return string(b)
-}
-
-func jidString(j watypes.JID) string {
-	if j.IsEmpty() {
-		return ""
-	}
-	return j.String()
 }

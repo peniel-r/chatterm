@@ -22,7 +22,7 @@ func extractMessage(evt *events.Message) *apptypes.Message {
 	return &apptypes.Message{
 		ID:        evt.Info.ID,
 		Sender:    senderName(evt),
-		SenderJID: evt.Info.Sender,
+		SenderID:  senderID(evt.Info.Sender),
 		Content:   content,
 		Timestamp: evt.Info.Timestamp,
 		FromMe:    evt.Info.IsFromMe,

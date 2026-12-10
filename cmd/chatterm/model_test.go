@@ -63,7 +63,7 @@ func typeText(m *model, s string) {
 }
 
 func chat(jid, name string, unread int) ipc.Chat {
-	return ipc.Chat{JID: jid, Name: name, Search: strings.ToLower(name), Unread: unread, Time: "09:00"}
+	return ipc.Chat{ID: jid, Name: name, Search: strings.ToLower(name), Unread: unread, Time: "09:00"}
 }
 
 func msg(id string, fromMe bool, text string) ipc.Message {
@@ -210,7 +210,7 @@ func TestSearchFiltersByEveryWord(t *testing.T) {
 	send(m, ipc.Event{Type: "chats", Chats: []ipc.Chat{a, chat("b", "Alice Jones", 0)}})
 	press(m, tea.KeyPressMsg{Code: '/', Text: "/"})
 	typeText(m, "ali smi")
-	if len(m.chats) != 1 || m.chats[0].JID != "a" {
+	if len(m.chats) != 1 || m.chats[0].ID != "a" {
 		t.Fatalf("chats = %+v", m.chats)
 	}
 	press(m, tea.KeyPressMsg{Code: tea.KeyEscape})

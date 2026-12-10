@@ -41,12 +41,13 @@ func withCanonicalChat(s *state.AppState, evt *events.Message) *events.Message {
 // the phone-number chat of the same person.
 func mergeLIDChats(s *state.AppState) {
 	for _, c := range s.ChatList() {
-		if c.JID.Server != types.HiddenUserServer {
+		jid := jidOf(c.ID)
+		if jid.Server != types.HiddenUserServer {
 			continue
 		}
-		if pn := canonicalJID(s, c.JID); pn != c.JID {
-			s.Logger.Info("Merging chat " + c.JID.String() + " into " + pn.String())
-			s.MergeChatInto(c.JID, pn)
+		if pn := canonicalJID(s, jid); pn != jid {
+			s.Logger.Info("Merging chat " + jid.String() + " into " + pn.String())
+			s.MergeChatInto(c.ID, chatRef(pn))
 		}
 	}
 }

@@ -21,7 +21,7 @@ func notifyDesktop(s *state.AppState, chatJID types.JID, msg apptypes.Message) {
 		return
 	}
 	title, body := msg.Sender, msg.Content
-	if chat, ok := s.Chat(chatJID.String()); ok && chat.Name != "" {
+	if chat, ok := s.Chat(chatKey(chatJID)); ok && chat.Name != "" {
 		title = chat.Name
 		if chat.IsGroup {
 			body = msg.Sender + ": " + body

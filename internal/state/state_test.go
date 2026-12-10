@@ -145,9 +145,9 @@ func TestChatUpdatesAndOrdering(t *testing.T) {
 	s := newTestState(t)
 	a := mustJID(t, "111@s.whatsapp.net")
 	b := mustJID(t, "222@s.whatsapp.net")
-	s.UpdateChat(ChatUpdate{JID: a, LastTime: t0, Unread: 1})
-	s.UpdateChat(ChatUpdate{JID: b, Name: "Bob", LastTime: t0.Add(time.Minute), Unread: 2})
-	s.UpdateChat(ChatUpdate{JID: a, Name: "Alice", LastTime: t0.Add(-time.Hour)}) // older: keeps last message
+	s.UpdateChat(ChatUpdate{Ref: ref(a), LastTime: t0, Unread: 1})
+	s.UpdateChat(ChatUpdate{Ref: ref(b), Name: "Bob", LastTime: t0.Add(time.Minute), Unread: 2})
+	s.UpdateChat(ChatUpdate{Ref: ref(a), Name: "Alice", LastTime: t0.Add(-time.Hour)}) // older: keeps last message
 
 	list := s.ChatList()
 	if len(list) != 2 || list[0].Name != "Bob" || list[1].Name != "Alice" {
@@ -156,15 +156,22 @@ func TestChatUpdatesAndOrdering(t *testing.T) {
 	if !list[1].LastTime.Equal(t0) {
 		t.Fatal("older update replaced the last message")
 	}
-	if s.MarkRead(b.String()) == 0 || s.MarkRead(b.String()) != 0 {
+	if s.MarkRead(key(b)) == 0 || s.MarkRead(key(b)) != 0 {
 		t.Fatal("MarkRead should report the unread messages exactly once")
 	}
 	// A real name is not overwritten by a later hint.
-	s.UpdateChat(ChatUpdate{JID: b, Name: "Robert"})
-	if c, _ := s.Chat(b.String()); c.Name != "Bob" {
+	s.UpdateChat(ChatUpdate{Ref: ref(b), Name: "Robert"})
+	if c, _ := s.Chat(key(b)); c.Name != "Bob" {
 		t.Fatalf("name overwritten: %q", c.Name)
 	}
 }
+
+// ref and key are the chat reference and namespaced ID of a WhatsApp JID.
+func ref(j watypes.JID) types.ChatRef {
+	return types.ChatRef{ID: key(j), Handle: j.User, IsGroup: j.Server == watypes.GroupServer}
+}
+
+func key(j watypes.JID) string { return "wa:" + j.String() }
 
 func mustJID(t *testing.T, s string) watypes.JID {
 	t.Helper()
@@ -180,22 +187,22 @@ func TestMergeChatInto(t *testing.T) {
 	lid := mustJID(t, "164810914304158@lid")
 	pn := mustJID(t, "491701234567@s.whatsapp.net")
 
-	s.UpdateChat(ChatUpdate{JID: pn, Name: "Ruth", LastTime: t0, Unread: 1})
-	s.AddMessage(pn.String(), msg("a", "via phone number", t0))
-	s.UpdateChat(ChatUpdate{JID: lid, LastMsg: "via lid", LastTime: t0.Add(time.Hour), Unread: 2})
-	s.AddMessage(lid.String(), msg("b", "via lid", t0.Add(time.Hour)))
-	s.AddMessage(lid.String(), msg("a", "via phone number", t0)) // same message under both IDs
+	s.UpdateChat(ChatUpdate{Ref: ref(pn), Name: "Ruth", LastTime: t0, Unread: 1})
+	s.AddMessage(key(pn), msg("a", "via phone number", t0))
+	s.UpdateChat(ChatUpdate{Ref: ref(lid), LastMsg: "via lid", LastTime: t0.Add(time.Hour), Unread: 2})
+	s.AddMessage(key(lid), msg("b", "via lid", t0.Add(time.Hour)))
+	s.AddMessage(key(lid), msg("a", "via phone number", t0)) // same message under both IDs
 
-	s.MergeChatInto(lid, pn)
+	s.MergeChatInto(key(lid), ref(pn))
 
-	if _, ok := s.Chat(lid.String()); ok || len(s.Messages(lid.String())) != 0 {
+	if _, ok := s.Chat(key(lid)); ok || len(s.Messages(key(lid))) != 0 {
 		t.Fatal("LID chat should be gone")
 	}
-	c, _ := s.Chat(pn.String())
+	c, _ := s.Chat(key(pn))
 	if c.Name != "Ruth" || c.Unread != 3 || c.LastMsg != "via lid" {
 		t.Fatalf("chat not merged: %+v", c)
 	}
-	if got := s.Messages(pn.String()); len(got) != 2 || got[1].ID != "b" {
+	if got := s.Messages(key(pn)); len(got) != 2 || got[1].ID != "b" {
 		t.Fatalf("messages not merged: %+v", got)
 	}
 }
@@ -204,7 +211,7 @@ func TestHasRealName(t *testing.T) {
 	group := mustJID(t, "4915227678271-1377032213@g.us")
 	cases := map[string]bool{"": false, "491701234567": false, group.User: false, "Ruth": true, "KjG 2026": true}
 	for name, want := range cases {
-		if got := HasRealName(types.ChatItem{JID: group, Name: name}); got != want {
+		if got := HasRealName(types.ChatItem{ChatRef: ref(group), Name: name}); got != want {
 			t.Errorf("HasRealName(%q) = %v, want %v", name, got, want)
 		}
 	}
@@ -213,17 +220,17 @@ func TestHasRealName(t *testing.T) {
 func TestSelfChatKeepsName(t *testing.T) {
 	s := newTestState(t)
 	self := mustJID(t, "491701234567@s.whatsapp.net")
-	s.SetSelfChat(self, "Thomas (You)")
-	if !s.IsSelfChat(self.String()) {
+	s.SetSelfChat(ref(self), "Thomas (You)")
+	if !s.IsSelfChat(key(self)) {
 		t.Fatal("self chat not registered")
 	}
 
 	// Contact, push-name and DB updates must not rename it.
-	s.SetChatName(self, "491701234567")
-	s.MergeChat(types.ChatItem{JID: self, Name: "Thomas Mader"})
-	s.UpdateChat(ChatUpdate{JID: self, Name: "Someone", LastMsg: "note", LastTime: t0})
+	s.SetChatName(key(self), "491701234567")
+	s.MergeChat(types.ChatItem{ChatRef: ref(self), Name: "Thomas Mader"})
+	s.UpdateChat(ChatUpdate{Ref: ref(self), Name: "Someone", LastMsg: "note", LastTime: t0})
 
-	c, ok := s.Chat(self.String())
+	c, ok := s.Chat(key(self))
 	if !ok || c.Name != "Thomas (You)" || c.LastMsg != "note" || c.Unread != 0 {
 		t.Fatalf("unexpected self chat: %+v", c)
 	}
@@ -235,13 +242,13 @@ func TestPinnedChatsFirst(t *testing.T) {
 	recent := mustJID(t, "222@s.whatsapp.net")
 	pinA := mustJID(t, "333@s.whatsapp.net")
 	pinB := mustJID(t, "444@s.whatsapp.net")
-	s.UpdateChat(ChatUpdate{JID: old, Name: "Old", LastTime: t0})
-	s.UpdateChat(ChatUpdate{JID: recent, Name: "Recent", LastTime: t0.Add(time.Hour)})
-	s.UpdateChat(ChatUpdate{JID: pinA, Name: "PinA", LastTime: t0.Add(-time.Hour)})
-	s.UpdateChat(ChatUpdate{JID: pinB, Name: "PinB", LastTime: t0.Add(-2 * time.Hour)})
+	s.UpdateChat(ChatUpdate{Ref: ref(old), Name: "Old", LastTime: t0})
+	s.UpdateChat(ChatUpdate{Ref: ref(recent), Name: "Recent", LastTime: t0.Add(time.Hour)})
+	s.UpdateChat(ChatUpdate{Ref: ref(pinA), Name: "PinA", LastTime: t0.Add(-time.Hour)})
+	s.UpdateChat(ChatUpdate{Ref: ref(pinB), Name: "PinB", LastTime: t0.Add(-2 * time.Hour)})
 
-	s.SetPinned(pinA, true, t0)
-	s.SetPinned(pinB, true, t0.Add(time.Minute)) // pinned later: on top
+	s.SetPinned(ref(pinA), true, t0)
+	s.SetPinned(ref(pinB), true, t0.Add(time.Minute)) // pinned later: on top
 	order := func() []string {
 		var names []string
 		for _, c := range s.ChatList() {
@@ -254,7 +261,7 @@ func TestPinnedChatsFirst(t *testing.T) {
 	}
 
 	// Pinned without a known time (from stored settings): after timed pins.
-	if !s.SetPinned(old, true, time.Time{}) || s.SetPinned(old, true, time.Time{}) {
+	if !s.SetPinned(ref(old), true, time.Time{}) || s.SetPinned(ref(old), true, time.Time{}) {
 		t.Fatal("SetPinned should report a change exactly once")
 	}
 	if got := fmt.Sprint(order()); got != "[PinB PinA Old Recent]" {
@@ -262,13 +269,13 @@ func TestPinnedChatsFirst(t *testing.T) {
 	}
 
 	// Unpinning returns the chat to its place by recency.
-	s.SetPinned(pinB, false, time.Time{})
+	s.SetPinned(ref(pinB), false, time.Time{})
 	if got := fmt.Sprint(order()); got != "[PinA Old Recent PinB]" {
 		t.Fatalf("unexpected order %s", got)
 	}
 
 	// A newer message moves an unpinned chat up, but never above pins.
-	s.UpdateChat(ChatUpdate{JID: pinB, LastTime: t0.Add(2 * time.Hour)})
+	s.UpdateChat(ChatUpdate{Ref: ref(pinB), LastTime: t0.Add(2 * time.Hour)})
 	if got := fmt.Sprint(order()); got != "[PinA Old PinB Recent]" {
 		t.Fatalf("unexpected order %s", got)
 	}

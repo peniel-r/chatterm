@@ -254,11 +254,12 @@ func mergeMessage(old, in types.Message) types.Message {
 	if in.ImagePath != "" {
 		out.ImagePath = in.ImagePath
 	}
-	if in.Sender != "" && (out.Sender == "" || out.Sender == out.SenderJID.User) {
+	// A sender that is only a number is a stand-in for a name not known yet.
+	if in.Sender != "" && IsNumeric(out.Sender) {
 		out.Sender = in.Sender
 	}
-	if out.SenderJID.IsEmpty() {
-		out.SenderJID = in.SenderJID
+	if out.SenderID == "" {
+		out.SenderID = in.SenderID
 	}
 	if in.Deleted && !out.Deleted {
 		out.Deleted = true
@@ -442,7 +443,7 @@ func sortMessages(msgs []types.Message) {
 
 // ChatUpdate describes a change to a chat entry; zero fields are ignored.
 type ChatUpdate struct {
-	JID      watypes.JID
+	Ref      types.ChatRef
 	Name     string // replaces the name if the current one is not a real name
 	LastMsg  string
 	LastTime time.Time // last message is updated only if this is newer
@@ -451,13 +452,12 @@ type ChatUpdate struct {
 
 // UpdateChat creates or updates a chat entry and persists it.
 func (s *AppState) UpdateChat(u ChatUpdate) {
-	key := u.JID.String()
-	isGroup := u.JID.Server == watypes.GroupServer
+	key := u.Ref.ID
 
 	s.chatsMu.Lock()
 	c, ok := s.chats[key]
 	if !ok {
-		c = &types.ChatItem{JID: u.JID, Name: u.JID.User, IsGroup: isGroup}
+		c = newChat(u.Ref)
 		s.chats[key] = c
 	}
 	if u.Name != "" && key != s.selfKey && !HasRealName(*c) {
@@ -473,45 +473,49 @@ func (s *AppState) UpdateChat(u ChatUpdate) {
 	snapshot := *c
 	s.chatsMu.Unlock()
 
-	s.DB.UpsertChat(key, snapshot.Name, snapshot.IsGroup, snapshot.LastMsg, snapshot.LastTime)
+	s.DB.UpsertChat(key, snapshot.Handle, snapshot.Name, snapshot.IsGroup, snapshot.LastMsg, snapshot.LastTime)
+}
+
+// newChat is the entry of a chat seen for the first time: named after its handle.
+func newChat(ref types.ChatRef) *types.ChatItem {
+	return &types.ChatItem{ChatRef: ref, Name: ref.Handle}
 }
 
 // SetChatName overrides a chat's display name (e.g. with a resolved contact name).
-func (s *AppState) SetChatName(jid watypes.JID, name string) {
+func (s *AppState) SetChatName(key, name string) {
 	if name == "" {
 		return
 	}
-	key := jid.String()
 	s.chatsMu.Lock()
 	c, ok := s.chats[key]
 	ok = ok && key != s.selfKey // the self chat keeps its fixed name
-	var isGroup bool
+	var ref types.ChatRef
 	if ok {
 		c.Name = name
-		isGroup = c.IsGroup
+		ref = c.ChatRef
 	}
 	s.chatsMu.Unlock()
 	if ok {
-		s.DB.UpsertChat(key, name, isGroup, "", time.Time{})
+		s.DB.UpsertChat(key, ref.Handle, name, ref.IsGroup, "", time.Time{})
 	}
 }
 
 // SetSelfChat makes sure the chat with the user's own number exists under the
 // given name, so the user can send messages to themselves. Its name is not
 // changed by contact or push-name updates afterwards.
-func (s *AppState) SetSelfChat(jid watypes.JID, name string) {
-	key := jid.String()
+func (s *AppState) SetSelfChat(ref types.ChatRef, name string) {
+	key := ref.ID
 	s.chatsMu.Lock()
 	s.selfKey = key
 	c, ok := s.chats[key]
 	if !ok {
-		c = &types.ChatItem{JID: jid}
+		c = &types.ChatItem{ChatRef: ref}
 		s.chats[key] = c
 	}
 	c.Name = name
 	snapshot := *c
 	s.chatsMu.Unlock()
-	s.DB.UpsertChat(key, snapshot.Name, false, snapshot.LastMsg, snapshot.LastTime)
+	s.DB.UpsertChat(key, snapshot.Handle, snapshot.Name, false, snapshot.LastMsg, snapshot.LastTime)
 }
 
 // IsSelfChat reports whether key is the chat with the user's own number.
@@ -524,14 +528,14 @@ func (s *AppState) IsSelfChat(key string) bool {
 // MergeChat adds a chat entry loaded from another source (DB, contacts,
 // groups), keeping fresher data that is already present.
 func (s *AppState) MergeChat(c types.ChatItem) {
-	key := c.JID.String()
+	key := c.ID
 	s.chatsMu.Lock()
 	defer s.chatsMu.Unlock()
 	existing, ok := s.chats[key]
 	if !ok {
 		cp := c
 		if cp.Name == "" {
-			cp.Name = c.JID.User
+			cp.Name = c.Handle
 		}
 		s.chats[key] = &cp
 		return
@@ -554,8 +558,8 @@ var unknownPinTime = time.Unix(1, 0)
 
 // SetPinned pins or unpins a chat, creating the entry if needed. A zero `at`
 // keeps the existing pin time. It reports whether anything changed.
-func (s *AppState) SetPinned(jid watypes.JID, pinned bool, at time.Time) bool {
-	key := jid.String()
+func (s *AppState) SetPinned(ref types.ChatRef, pinned bool, at time.Time) bool {
+	key := ref.ID
 	s.chatsMu.Lock()
 	c, ok := s.chats[key]
 	if !ok {
@@ -563,7 +567,7 @@ func (s *AppState) SetPinned(jid watypes.JID, pinned bool, at time.Time) bool {
 			s.chatsMu.Unlock()
 			return false
 		}
-		c = &types.ChatItem{JID: jid, Name: jid.User, IsGroup: jid.Server == watypes.GroupServer}
+		c = newChat(ref)
 		s.chats[key] = c
 	}
 	old := c.PinnedAt
@@ -588,8 +592,8 @@ func (s *AppState) SetPinned(jid watypes.JID, pinned bool, at time.Time) bool {
 // MergeChatInto merges chat `from` (messages and chat entry) into chat `to`
 // and removes `from`, in memory and in the database. WhatsApp may address the
 // same person by phone number or by LID; this keeps one chat per person.
-func (s *AppState) MergeChatInto(from, to watypes.JID) {
-	fromKey, toKey := from.String(), to.String()
+func (s *AppState) MergeChatInto(from string, to types.ChatRef) {
+	fromKey, toKey := from, to.ID
 	if fromKey == toKey {
 		return
 	}
@@ -616,7 +620,7 @@ func (s *AppState) MergeChatInto(from, to watypes.JID) {
 		delete(s.chats, fromKey)
 		dst, ok := s.chats[toKey]
 		if !ok {
-			dst = &types.ChatItem{JID: to, Name: to.User, IsGroup: src.IsGroup}
+			dst = newChat(types.ChatRef{ID: to.ID, Handle: to.Handle, IsGroup: src.IsGroup})
 			s.chats[toKey] = dst
 		}
 		if toKey != s.selfKey && !HasRealName(*dst) && HasRealName(*src) {
@@ -640,8 +644,8 @@ func (s *AppState) MergeChatInto(from, to watypes.JID) {
 		merged = nil // nothing to rewrite, only remove the old chat row
 	}
 	s.DB.MoveChat(fromKey, toKey, merged)
-	if !snapshot.JID.IsEmpty() {
-		s.DB.UpsertChat(toKey, snapshot.Name, snapshot.IsGroup, snapshot.LastMsg, snapshot.LastTime)
+	if snapshot.ID != "" {
+		s.DB.UpsertChat(toKey, snapshot.Handle, snapshot.Name, snapshot.IsGroup, snapshot.LastMsg, snapshot.LastTime)
 		s.DB.SetPinned(toKey, snapshot.PinnedAt)
 	}
 }
@@ -649,7 +653,7 @@ func (s *AppState) MergeChatInto(from, to watypes.JID) {
 // HasRealName reports whether a chat has a human-readable name rather than
 // a number or its raw JID.
 func HasRealName(c types.ChatItem) bool {
-	return c.Name != "" && c.Name != c.JID.User && !IsNumeric(c.Name)
+	return c.Name != "" && c.Name != c.Handle && !IsNumeric(c.Name)
 }
 
 // Chat returns a copy of a chat entry.
@@ -685,7 +689,7 @@ func (s *AppState) ChatList() []types.ChatItem {
 		if list[i].Name != list[j].Name {
 			return list[i].Name < list[j].Name
 		}
-		return list[i].JID.String() < list[j].JID.String()
+		return list[i].ID < list[j].ID
 	})
 	return list
 }

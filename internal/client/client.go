@@ -42,7 +42,7 @@ func NewEventHandler(s *state.AppState) func(interface{}) {
 			s.NotifyHistory()
 		case *events.DeleteForMe:
 			// "Delete for me" on another device: keep the message, show it as deleted.
-			key := canonicalJID(s, evt.ChatJID).String()
+			key := chatKey(canonicalJID(s, evt.ChatJID))
 			if s.MarkDeleted(key, evt.MessageID, evt.Timestamp) {
 				s.Logger.Info("Message " + evt.MessageID + " in " + key + " was deleted for me")
 				s.Notify()
@@ -51,12 +51,12 @@ func NewEventHandler(s *state.AppState) func(interface{}) {
 			// A contact was saved or renamed in the address book.
 			s.ForgetContactNames()
 			if name := evt.Action.GetFullName(); name != "" {
-				s.SetChatName(canonicalJID(s, evt.JID), name)
+				s.SetChatName(chatKey(canonicalJID(s, evt.JID)), name)
 			}
 			s.Notify()
 		case *events.Pin:
 			jid := canonicalJID(s, evt.JID)
-			if s.SetPinned(jid, evt.Action.GetPinned(), evt.Timestamp) {
+			if s.SetPinned(chatRef(jid), evt.Action.GetPinned(), evt.Timestamp) {
 				s.Logger.Info(fmt.Sprintf("Chat %s pinned: %v", jid, evt.Action.GetPinned()))
 				s.Notify()
 			}
@@ -82,7 +82,7 @@ func handleLiveMessage(s *state.AppState, evt *events.Message) *apptypes.Message
 	raw := evt
 	evt = withCanonicalChat(s, evt)
 	chatJID := evt.Info.Chat
-	if applySecretEdit(s, raw, chatJID.String()) || applyProtocolMessage(s, evt) {
+	if applySecretEdit(s, raw, chatKey(chatJID)) || applyProtocolMessage(s, evt) {
 		return nil
 	}
 	msg, isNew := storeMessage(s, evt)
@@ -92,11 +92,11 @@ func handleLiveMessage(s *state.AppState, evt *events.Message) *apptypes.Message
 	}
 	s.Logger.Debug("New message in " + chatJID.String() + " from " + msg.Sender + ": " + truncateLog(msg.Content, 80))
 
-	update := state.ChatUpdate{JID: chatJID, LastMsg: preview(*msg), LastTime: msg.Timestamp}
+	update := state.ChatUpdate{Ref: chatRef(chatJID), LastMsg: preview(*msg), LastTime: msg.Timestamp}
 	if isNew && !msg.FromMe {
 		update.Unread = 1
 	}
-	if _, known := s.Chat(chatJID.String()); !known {
+	if _, known := s.Chat(chatKey(chatJID)); !known {
 		update.Name = initialChatName(s, chatJID, evt)
 	}
 	// In DMs the push name of the other side is a better name than a number.
@@ -122,7 +122,7 @@ func initialChatName(s *state.AppState, chatJID types.JID, evt *events.Message) 
 				return
 			}
 			if info.Name != "" {
-				s.SetChatName(chatJID, info.Name)
+				s.SetChatName(chatKey(chatJID), info.Name)
 				s.Notify()
 			}
 		}()
@@ -140,7 +140,7 @@ func initialChatName(s *state.AppState, chatJID types.JID, evt *events.Message) 
 // applyProtocolMessage handles edits, revokes and reactions. It reports
 // whether evt was one of them (which never show up as a message of their own).
 func applyProtocolMessage(s *state.AppState, evt *events.Message) bool {
-	key := evt.Info.Chat.String()
+	key := chatKey(evt.Info.Chat)
 	if rm := unwrapMessage(evt.Message).GetReactionMessage(); rm != nil {
 		who := "me"
 		if !evt.Info.IsFromMe {
@@ -212,20 +212,20 @@ func revokePlaceholder(s *state.AppState, evt *events.Message, target string) ap
 	m := apptypes.Message{
 		ID:        target,
 		Sender:    senderName(evt),
-		SenderJID: evt.Info.Sender,
+		SenderID:  senderID(evt.Info.Sender),
 		FromMe:    key.GetFromMe(),
 		Timestamp: evt.Info.Timestamp,
 	}
 	if p := key.GetParticipant(); p != "" {
 		if jid, err := types.ParseJID(p); err == nil && jid.User != evt.Info.Sender.User {
-			m.SenderJID = jid
+			m.SenderID = senderID(jid)
 			m.Sender = jid.User
 		}
 	}
 	if m.FromMe {
 		m.Sender = "You"
 		if s.Client.Store.ID != nil {
-			m.SenderJID = s.Client.Store.ID.ToNonAD()
+			m.SenderID = senderID(s.Client.Store.ID.ToNonAD())
 		}
 	}
 	return m
@@ -239,7 +239,7 @@ func storeMessage(s *state.AppState, evt *events.Message) (*apptypes.Message, bo
 		return nil, false
 	}
 	msg.Quote = quoteOf(s, evt)
-	key := evt.Info.Chat.String()
+	key := chatKey(evt.Info.Chat)
 	stored, isNew := s.AddMessage(key, *msg)
 	if stored.ImagePath == "" {
 		if img := getImageMessage(evt.Message); img != nil {
@@ -280,11 +280,11 @@ func handleHistorySync(s *state.AppState, evt *events.HistorySync) {
 		if c.IsGroup || state.HasRealName(c) {
 			continue
 		}
-		name := resolveContactName(s, context.Background(), c.JID)
+		name := resolveContactName(s, context.Background(), jidOf(c.ID))
 		if name == "" {
-			name = pushNames[c.JID.User]
+			name = pushNames[c.Handle]
 		}
-		s.SetChatName(c.JID, name)
+		s.SetChatName(c.ID, name)
 	}
 }
 
@@ -301,9 +301,9 @@ func processHistoryConversation(s *state.AppState, conv *waHistorySync.Conversat
 		}
 	}
 	if jid != origJID {
-		s.MergeChatInto(origJID, jid) // chat may exist from an earlier sync
+		s.MergeChatInto(chatKey(origJID), chatRef(jid)) // chat may exist from an earlier sync
 	}
-	key := jid.String()
+	key := chatKey(jid)
 	isGroup := jid.Server == types.GroupServer
 
 	// History is sent newest first; process it oldest first so edits and
@@ -352,7 +352,7 @@ func processHistoryConversation(s *state.AppState, conv *waHistorySync.Conversat
 
 	// WhatsApp's own "last activity" time orders chats like the phone does,
 	// also when the last event was not a displayable message.
-	update := state.ChatUpdate{JID: jid, Name: name}
+	update := state.ChatUpdate{Ref: chatRef(jid), Name: name}
 	if last != nil {
 		update.LastMsg = preview(*last)
 		update.LastTime = last.Timestamp
@@ -364,7 +364,7 @@ func processHistoryConversation(s *state.AppState, conv *waHistorySync.Conversat
 	}
 	s.UpdateChat(update)
 	if pinned := conv.GetPinned(); pinned > 0 {
-		s.SetPinned(jid, true, timeFromUnix(uint64(pinned)))
+		s.SetPinned(chatRef(jid), true, timeFromUnix(uint64(pinned)))
 	}
 }
 
@@ -372,7 +372,7 @@ func processHistoryConversation(s *state.AppState, conv *waHistorySync.Conversat
 // edit or revoke. It returns the stored message, or nil if nothing new is
 // displayed for it.
 func handleHistoryMessage(s *state.AppState, chatJID types.JID, wmi *waWeb.WebMessageInfo) *apptypes.Message {
-	key := chatJID.String()
+	key := chatKey(chatJID)
 
 	// A message deleted before the sync arrives as a bare stub.
 	if wmi.GetMessageStubType() == waWeb.WebMessageInfo_REVOKE {
@@ -382,15 +382,17 @@ func handleHistoryMessage(s *state.AppState, chatJID types.JID, wmi *waWeb.WebMe
 			Sender:    wmi.GetPushName(),
 			Timestamp: timeFromUnix(wmi.GetMessageTimestamp()),
 		}
+		var sender types.JID
 		if p, err := types.ParseJID(wmi.GetKey().GetParticipant()); err == nil {
-			placeholder.SenderJID = p
+			sender = p
 		} else if !placeholder.FromMe {
-			placeholder.SenderJID = chatJID
+			sender = chatJID
 		}
+		placeholder.SenderID = senderID(sender)
 		if placeholder.FromMe {
 			placeholder.Sender = "You"
 		} else if placeholder.Sender == "" {
-			placeholder.Sender = placeholder.SenderJID.User
+			placeholder.Sender = sender.User
 		}
 		s.RevokeMessage(key, placeholder, placeholder.Timestamp)
 		return nil
