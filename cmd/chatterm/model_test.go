@@ -514,3 +514,33 @@ func TestHeaderShowsWhyAServiceFailed(t *testing.T) {
 		t.Errorf("header = %q", got)
 	}
 }
+
+// Two services waiting to be linked: Tab switches between their screens, so
+// one never hides the other.
+func TestLinkScreensCycle(t *testing.T) {
+	m, _ := newTestModel(100, 30)
+	send(m, ipc.Event{Type: "chats", Providers: []ipc.ProviderInfo{
+		{ID: "wa", Name: "WhatsApp", PairingHelp: "Scan:", QR: "▄▄ WAQR"},
+		{ID: "teams", Name: "Teams", PairingHelp: "Sign in:", QR: "https://microsoft.com/devicelogin\n\nCode:  ABCD"},
+	}})
+	screen := func() string { return ansi.Strip(m.View().Content) }
+	if got := screen(); !strings.Contains(got, "to WhatsApp") || !strings.Contains(got, "1 of 2") {
+		t.Fatalf("first screen:\n%s", got)
+	}
+	press(m, tea.KeyPressMsg{Code: tea.KeyTab})
+	if got := screen(); !strings.Contains(got, "to Teams") || !strings.Contains(got, "ABCD") || !strings.Contains(got, "2 of 2") {
+		t.Fatalf("second screen:\n%s", got)
+	}
+	press(m, tea.KeyPressMsg{Code: tea.KeyTab})
+	if got := screen(); !strings.Contains(got, "to WhatsApp") {
+		t.Fatalf("Tab must wrap around:\n%s", got)
+	}
+	// Once Teams is linked, WhatsApp is the only screen left.
+	send(m, ipc.Event{Type: "chats", Providers: []ipc.ProviderInfo{
+		{ID: "wa", Name: "WhatsApp", PairingHelp: "Scan:", QR: "▄▄ WAQR"},
+		{ID: "teams", Name: "Teams", Connected: true},
+	}})
+	if got := screen(); !strings.Contains(got, "to WhatsApp") || strings.Contains(got, "of 2") {
+		t.Fatalf("one pending service:\n%s", got)
+	}
+}

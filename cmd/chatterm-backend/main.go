@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -113,19 +114,26 @@ func run(debug bool) int {
 	// events are merged into them instead of racing with the load.
 	appState.LoadPersisted(msgStore.LoadAllMessages())
 
-	whatsapp, err := client.Open(ctx, appState)
-	switch {
-	case errors.Is(err, client.ErrStoreInit):
-		return fail(logger, exitDBInitError, err.Error())
-	case err != nil:
-		return fail(logger, exitDeviceStoreError, err.Error())
+	enabled, err := enabledProviders(os.Getenv("CHATTERM_PROVIDERS"), teamsConfigured())
+	if err != nil {
+		return fail(logger, exitError, err.Error())
 	}
 	providers := provider.NewRegistry()
-	providers.Register(whatsapp)
-	if cfg, ok := teams.ConfigFromEnv(); ok {
-		providers.Register(teams.New(appState, cfg))
-		logger.Info("Microsoft Teams is on (CHATTERM_TEAMS_CLIENT_ID is set)")
+	if enabled["wa"] {
+		whatsapp, err := client.Open(ctx, appState)
+		switch {
+		case errors.Is(err, client.ErrStoreInit):
+			return fail(logger, exitDBInitError, err.Error())
+		case err != nil:
+			return fail(logger, exitDeviceStoreError, err.Error())
+		}
+		providers.Register(whatsapp)
 	}
+	if enabled["teams"] {
+		cfg, _ := teams.ConfigFromEnv()
+		providers.Register(teams.New(appState, cfg))
+	}
+	logger.Info("Chat services: " + strings.Join(enabledNames(enabled), ", "))
 
 	srv := ipc.NewServer(appState, providers)
 	go srv.Run()
@@ -175,4 +183,44 @@ func run(debug bool) int {
 	}
 	logger.Info("Chatterm backend shutdown complete")
 	return 0
+}
+
+func teamsConfigured() bool {
+	_, ok := teams.ConfigFromEnv()
+	return ok
+}
+
+// enabledProviders is the set of chat services to run. list is
+// $CHATTERM_PROVIDERS, comma separated ("wa", "teams"); empty means WhatsApp,
+// plus Teams if it is configured.
+func enabledProviders(list string, teamsOn bool) (map[string]bool, error) {
+	on := map[string]bool{}
+	if strings.TrimSpace(list) == "" {
+		on["wa"], on["teams"] = true, teamsOn
+		return on, nil
+	}
+	for _, name := range strings.Split(list, ",") {
+		switch name = strings.ToLower(strings.TrimSpace(name)); name {
+		case "wa", "whatsapp":
+			on["wa"] = true
+		case "teams":
+			if !teamsOn {
+				return nil, errors.New("CHATTERM_PROVIDERS names teams, but CHATTERM_TEAMS_CLIENT_ID is not set")
+			}
+			on["teams"] = true
+		default:
+			return nil, fmt.Errorf("CHATTERM_PROVIDERS: unknown service %q (use wa, teams)", name)
+		}
+	}
+	return on, nil
+}
+
+func enabledNames(on map[string]bool) []string {
+	var out []string
+	for _, n := range []string{"wa", "teams"} {
+		if on[n] {
+			out = append(out, n)
+		}
+	}
+	return out
 }

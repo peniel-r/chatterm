@@ -42,6 +42,10 @@ export CHATTERM_TEAMS_TENANT=<tenant ID or domain>   # optional, default "organi
 ./run.sh
 ```
 
+The backend reads these variables when it starts, so stop a running one first (`chatterm --stop`, or `./run.sh --stop`). On Windows PowerShell use `$env:CHATTERM_TEAMS_CLIENT_ID = "<application ID>"`.
+
+Every service that is not linked yet has its own screen, and Tab switches between them: Teams is not hidden behind the WhatsApp QR code. To run Teams alone, without WhatsApp, set `CHATTERM_PROVIDERS=teams` (`wa,teams` is the default once a client ID is set).
+
 The first start shows an address and a code instead of a QR code: open the address in any browser, enter the code and sign in. The session is kept in `teams-token.json` in the app folder. If Microsoft ends it, the backend stops like it does for WhatsApp, and the next start asks you to sign in again.
 
 What works: reading and sending messages, replies (with the quote), reactions, editing your own messages and marking chats as read. What doesn't yet: sending files, pictures and GIFs (they show as `[Image]`), pinned chats, channels (only chats), and personal Microsoft accounts (Graph doesn't offer chats for them). New messages are found by polling every few seconds, since a desktop app has no public address for Microsoft to call. A chat that is not among the most recent ones may show a new message a little later than the busy ones.

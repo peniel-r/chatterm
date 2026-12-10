@@ -130,7 +130,11 @@ func (m *model) qrView(p ipc.ProviderInfo) string {
 	b.WriteString(sTitle.Render("Link this device to "+p.Name) + "\n\n")
 	b.WriteString(p.PairingHelp + "\n\n")
 	b.WriteString(p.QR)
-	b.WriteString("\n" + sHint.Render("q to quit"))
+	hint := "q to quit"
+	if n := len(m.pending()); n > 1 {
+		hint = fmt.Sprintf("tab: next service (%d of %d) · q to quit", m.pairIdx%n+1, n)
+	}
+	b.WriteString("\n" + sHint.Render(hint))
 	return lipgloss.Place(m.w, m.h, lipgloss.Center, lipgloss.Center, b.String())
 }
 

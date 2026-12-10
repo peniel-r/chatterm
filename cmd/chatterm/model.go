@@ -82,6 +82,7 @@ type model struct {
 	lastHist  time.Time
 
 	providers []ipc.ProviderInfo     // the chat services and their state, as last reported
+	pairIdx   int                    // which of the services waiting to be linked is shown
 	images    map[string]image.Image // decoded by path; nil if unreadable
 
 	// Rendered messages are cached: re-wrapping and styling a long chat on
@@ -267,14 +268,26 @@ func (m *model) unsupported(ok bool, what string) bool {
 	return ok
 }
 
-// pairing is the provider that shows a QR code to link, if any.
-func (m *model) pairing() (ipc.ProviderInfo, bool) {
+// pending are the providers waiting to be linked: each shows a QR code or a
+// sign-in code.
+func (m *model) pending() []ipc.ProviderInfo {
+	var out []ipc.ProviderInfo
 	for _, p := range m.providers {
 		if p.QR != "" {
-			return p, true
+			out = append(out, p)
 		}
 	}
-	return ipc.ProviderInfo{}, false
+	return out
+}
+
+// pairing is the provider whose link screen is shown (Tab switches between
+// several), if any.
+func (m *model) pairing() (p ipc.ProviderInfo, ok bool) {
+	pending := m.pending()
+	if len(pending) == 0 {
+		return p, false
+	}
+	return pending[m.pairIdx%len(pending)], true
 }
 
 func (m *model) selectedKey() string {
@@ -477,6 +490,11 @@ func (m *model) key(k tea.KeyPressMsg) tea.Cmd {
 	case "ctrl+f":
 		m.focus = focusSearch
 		return nil
+	case "tab":
+		if len(m.pending()) > 1 { // the link screen: next service
+			m.pairIdx++
+			return nil
+		}
 	}
 	switch m.focus {
 	case focusSearch:
