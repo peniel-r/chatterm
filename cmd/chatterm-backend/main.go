@@ -17,6 +17,7 @@ import (
 	"github.com/peniel-r/chatterm/internal/ipc"
 	"github.com/peniel-r/chatterm/internal/provider"
 	"github.com/peniel-r/chatterm/internal/state"
+	"github.com/peniel-r/chatterm/internal/teams"
 )
 
 // Process exit codes.
@@ -121,6 +122,10 @@ func run(debug bool) int {
 	}
 	providers := provider.NewRegistry()
 	providers.Register(whatsapp)
+	if cfg, ok := teams.ConfigFromEnv(); ok {
+		providers.Register(teams.New(appState, cfg))
+		logger.Info("Microsoft Teams is on (CHATTERM_TEAMS_CLIENT_ID is set)")
+	}
 
 	srv := ipc.NewServer(appState, providers)
 	go srv.Run()
@@ -159,7 +164,7 @@ func run(debug bool) int {
 		}
 		close(stop)
 	}()
-	outcome, err := providers.Run(ctx, srv, stop, logger)
+	outcome, err := providers.Run(ctx, srv, stop, logger, func(id string, err error) { appState.SetError(id, err.Error()) })
 	switch outcome {
 	case provider.Failed:
 		return fail(logger, exitError, err.Error())

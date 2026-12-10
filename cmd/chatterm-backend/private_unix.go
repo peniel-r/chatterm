@@ -12,7 +12,7 @@ import (
 func makePrivate() {
 	syscall.Umask(0o077)
 	for _, f := range []string{
-		"whatsapp.db", "whatsapp.db-wal", "whatsapp.db-shm",
+		"whatsapp.db", "whatsapp.db-wal", "whatsapp.db-shm", "teams-token.json",
 		"messages.db", "messages.db-wal", "messages.db-shm",
 		".log", ".log.1",
 	} {

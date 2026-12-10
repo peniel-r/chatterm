@@ -148,7 +148,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 // layer drew them.
 func (m *model) quit() tea.Cmd {
 	if m.direct == nil {
-		return m.quit()
+		return tea.Quit
 	}
 	m.quitting = true
 	return tea.Sequence(tea.Raw(m.direct.clear()), tea.Quit)

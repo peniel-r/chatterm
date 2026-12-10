@@ -55,8 +55,9 @@ type ProviderInfo struct {
 	Capabilities provider.Capabilities `json:"capabilities"`
 	Connected    bool                  `json:"connected,omitempty"`
 	LoggedOut    bool                  `json:"logged_out,omitempty"` // the session ended: restart to pair again
-	QR           string                `json:"qr,omitempty"`         // QR code to scan, while pairing
+	QR           string                `json:"qr,omitempty"`         // what to show while linking: a QR code to scan, or a sign-in code to enter
 	PairingHelp  string                `json:"pairing_help,omitempty"`
+	Error        string                `json:"error,omitempty"` // why the provider could not start
 }
 
 // Chat is a chat list entry.
@@ -277,7 +278,7 @@ func providers(s *state.AppState, reg *provider.Registry) []ProviderInfo {
 	for i, p := range all {
 		st := s.Status(p.ID())
 		out[i] = ProviderInfo{ID: p.ID(), Name: p.Name(), Capabilities: p.Capabilities(),
-			Connected: st.Connected, LoggedOut: st.LoggedOut, QR: st.QR, PairingHelp: p.PairingHelp()}
+			Connected: st.Connected, LoggedOut: st.LoggedOut, QR: st.QR, Error: st.Error, PairingHelp: p.PairingHelp()}
 	}
 	return out
 }

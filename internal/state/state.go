@@ -17,8 +17,10 @@ type ProviderStatus struct {
 	Connected bool
 	// LoggedOut: the service ended this device's session.
 	LoggedOut bool
-	// QR is the code to scan while pairing, "" otherwise.
+	// QR is what to show while pairing, "" otherwise: a QR code, or a sign-in code.
 	QR string
+	// Error is why the provider could not start, "" if it did.
+	Error string
 }
 
 // AppState holds all shared runtime state that is accessed by both the
@@ -123,6 +125,11 @@ func (s *AppState) SetConnected(provider string, c bool) {
 // provider has already deleted it).
 func (s *AppState) SetLoggedOut(provider string) {
 	s.updateStatus(provider, func(st *ProviderStatus) { st.Connected, st.LoggedOut = false, true })
+}
+
+// SetError records why a provider could not start.
+func (s *AppState) SetError(provider, msg string) {
+	s.updateStatus(provider, func(st *ProviderStatus) { st.Error = msg })
 }
 
 // SetQR sets the QR code a provider shows for pairing ("" when not pairing).

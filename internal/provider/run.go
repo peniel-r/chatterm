@@ -27,8 +27,9 @@ const (
 // Run starts every provider, each on its own, and blocks until the stop
 // channel is closed or none is left: a provider is gone once it failed to
 // start or its session ended, and the others keep running without it. The
-// error is set for Failed. Run stops all providers before it returns.
-func (r *Registry) Run(ctx context.Context, host Host, stop <-chan struct{}, log Logger) (Outcome, error) {
+// error is set for Failed. onFail (if not nil) is told why a provider failed
+// to start. Run stops all providers before it returns.
+func (r *Registry) Run(ctx context.Context, host Host, stop <-chan struct{}, log Logger, onFail func(id string, err error)) (Outcome, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
@@ -65,6 +66,9 @@ func (r *Registry) Run(ctx context.Context, host Host, stop <-chan struct{}, log
 			remaining--
 			if e.err != nil {
 				log.Error(e.id + ": " + e.err.Error())
+				if onFail != nil {
+					onFail(e.id, e.err)
+				}
 				failures = append(failures, e.err)
 				continue
 			}

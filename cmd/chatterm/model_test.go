@@ -490,3 +490,27 @@ func actions(reqs []ipc.Request) []ipc.Request {
 	}
 	return out
 }
+
+// Outside termica there is no image layer to clear: quitting just quits (it
+// used to call itself forever).
+func TestQuitWithoutImageLayer(t *testing.T) {
+	m, _ := newTestModel(80, 24)
+	if _, cmd := m.Update(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl}); cmd == nil {
+		t.Fatal("ctrl+c returned no command")
+	} else if _, ok := cmd().(tea.QuitMsg); !ok {
+		t.Fatalf("ctrl+c did not quit: %T", cmd())
+	}
+}
+
+// A provider that could not start says why, in the header.
+func TestHeaderShowsWhyAServiceFailed(t *testing.T) {
+	m, _ := newTestModel(120, 24)
+	send(m, ipc.Event{Type: "chats", Providers: []ipc.ProviderInfo{
+		{ID: "wa", Name: "WhatsApp", Connected: true},
+		{ID: "teams", Name: "Teams", Error: "AADSTS700038: not a valid application identifier.\nTrace ID: abc"},
+	}})
+	got := ansi.Strip(strings.SplitN(m.View().Content, "\n", 2)[0])
+	if !strings.Contains(got, "Teams: failed: AADSTS700038: not a valid application identifier.") || strings.Contains(got, "Trace ID") {
+		t.Errorf("header = %q", got)
+	}
+}

@@ -64,6 +64,9 @@ func (l *life) Start(context.Context, Host) error { return l.startErr }
 func (l *life) Stop()                             { close(l.stopped) }
 func (l *life) LoggedOut() <-chan struct{}        { return l.loggedOut }
 
+// failedStarts receives what Run reports through onFail.
+var failedStarts = make(chan string, 8)
+
 type nopLog struct{}
 
 func (nopLog) Info(...string)    {}
@@ -74,7 +77,7 @@ func runIn(t *testing.T, r *Registry, stop <-chan struct{}) (chan Outcome, chan 
 	t.Helper()
 	out, errs := make(chan Outcome, 1), make(chan error, 1)
 	go func() {
-		o, err := r.Run(context.Background(), nil, stop, nopLog{})
+		o, err := r.Run(context.Background(), nil, stop, nopLog{}, func(id string, err error) { failedStarts <- id + ": " + err.Error() })
 		out <- o
 		errs <- err
 	}()
@@ -132,6 +135,9 @@ func TestRunFailureWhenNoneIsLeft(t *testing.T) {
 	}
 	if err := <-errs; !errors.Is(err, boom) {
 		t.Fatalf("err = %v, want boom", err)
+	}
+	if got := wait(t, failedStarts, "the failure report"); got != "a: boom" {
+		t.Fatalf("reported %q, want the provider and why it failed", got)
 	}
 }
 

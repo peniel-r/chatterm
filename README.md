@@ -27,6 +27,25 @@ The WhatsApp side is a Go backend built on [whatsmeow](https://github.com/tulir/
 
 A QR code appears in the app. On your phone, open WhatsApp, go to **Linked Devices → Link a Device** and scan it. The app connects and loads your chat history; from then on it connects by itself.
 
+## Microsoft Teams (optional)
+
+Chatterm can show your Teams chats next to WhatsApp. Teams is off until you give it an app to sign in with, because Microsoft requires every client to be registered:
+
+1. In the [Entra admin center](https://entra.microsoft.com) go to **App registrations → New registration**. Choose "Accounts in any organizational directory" (or only your tenant), and no redirect URI.
+2. Under **Authentication**, turn on **Allow public client flows**.
+3. Under **API permissions → Microsoft Graph → Delegated**, add `Chat.ReadWrite`, `ChatMessage.Send`, `User.Read` and `offline_access`. Some organizations need an administrator to grant consent.
+4. Start the backend with the application (client) ID:
+
+```sh
+export CHATTERM_TEAMS_CLIENT_ID=<application ID>
+export CHATTERM_TEAMS_TENANT=<tenant ID or domain>   # optional, default "organizations"
+./run.sh
+```
+
+The first start shows an address and a code instead of a QR code: open the address in any browser, enter the code and sign in. The session is kept in `teams-token.json` in the app folder. If Microsoft ends it, the backend stops like it does for WhatsApp, and the next start asks you to sign in again.
+
+What works: reading and sending messages, replies (with the quote), reactions, editing your own messages and marking chats as read. What doesn't yet: sending files, pictures and GIFs (they show as `[Image]`), pinned chats, channels (only chats), and personal Microsoft accounts (Graph doesn't offer chats for them). New messages are found by polling every few seconds, since a desktop app has no public address for Microsoft to call. A chat that is not among the most recent ones may show a new message a little later than the busy ones.
+
 ## Build and run
 
 You need Go 1.26+ and gcc (for SQLite). `run.sh` installs them for your distro, builds and starts the app:
@@ -54,6 +73,7 @@ Everything is Go, in one module:
 | `cmd/chatterm-backend` | Background process: whatsmeow session, message store, IPC server |
 | `cmd/chatterm` | Bubble Tea + Lip Gloss frontend (model, view, image drawing, backend connection) |
 | `internal/provider` | The `Provider` interface a chat service implements (capabilities, lifecycle, sending), the namespaced chat IDs (`wa:<JID>`) and the supervisor that runs the providers |
+| `internal/teams` | The Microsoft Teams provider: device code sign-in, Microsoft Graph client, polling |
 | `internal/client` | The WhatsApp provider: owns the whatsmeow client and feeds its events into the application state; sending, media, receipts, notifications |
 | `internal/db` | SQLite message store |
 | `internal/ipc` | JSON-lines protocol between backend and TUI |

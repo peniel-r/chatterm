@@ -319,6 +319,10 @@ func TestStatusIsPerProvider(t *testing.T) {
 	if got := s.Status("b"); !got.Connected || got.LoggedOut || got.QR != "code" {
 		t.Errorf("b = %+v, want connected, pairing, not logged out", got)
 	}
+	s.SetError("b", "no network")
+	if got := s.Status("b").Error; got != "no network" {
+		t.Errorf("error = %q", got)
+	}
 	if got := s.Status("never"); got != (ProviderStatus{}) {
 		t.Errorf("unknown provider = %+v, want the zero status", got)
 	}

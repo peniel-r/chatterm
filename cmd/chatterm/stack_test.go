@@ -110,7 +110,7 @@ func TestStackWithASecondService(t *testing.T) {
 	stop := make(chan struct{})
 	ended := make(chan provider.Outcome, 1)
 	go func() {
-		o, _ := reg.Run(context.Background(), srv, stop, nopLog{})
+		o, _ := reg.Run(context.Background(), srv, stop, nopLog{}, nil)
 		ended <- o
 	}()
 	defer close(stop)

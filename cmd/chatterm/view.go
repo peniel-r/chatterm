@@ -629,11 +629,19 @@ func (m *model) screenImages() []tea.Image {
 // puts its name in front, for headers that show several.
 func serviceStatus(p ipc.ProviderInfo, named bool) string {
 	s := "offline"
-	if p.LoggedOut {
+	switch {
+	case p.LoggedOut:
 		s = "logged out: restart to link again"
+	case p.Error != "":
+		s = "failed: " + trunc(firstLine(p.Error), 60)
 	}
 	if named {
 		return p.Name + ": " + s
 	}
 	return s
+}
+
+func firstLine(s string) string {
+	line, _, _ := strings.Cut(s, "\n")
+	return line
 }
