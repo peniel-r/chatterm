@@ -619,7 +619,7 @@ func TestNoTagsWithOneService(t *testing.T) {
 		t.Errorf("a single service needs no tags or filter hint:\n%s", got)
 	}
 	press(m, tea.KeyPressMsg{Code: 'f', Text: "f"})
-	if m.filter != "" || !strings.Contains(m.status, "Only one service") {
+	if m.filter != "" || !strings.Contains(m.status, "Only WhatsApp is connected") {
 		t.Errorf("filter = %q, status = %q", m.filter, m.status)
 	}
 }

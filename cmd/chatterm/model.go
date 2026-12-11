@@ -362,7 +362,11 @@ func (m *model) tagOf(c ipc.Chat) string {
 // nextFilter cycles the service filter: all chats, then each service in turn.
 func (m *model) nextFilter() {
 	if len(m.providers) < 2 {
-		m.flash("Only one service is connected")
+		only := "No service"
+		if len(m.providers) == 1 {
+			only = "Only " + m.providers[0].Name
+		}
+		m.flash(only + " is connected, so there is nothing to filter. To add Teams, set CHATTERM_TEAMS_CLIENT_ID and restart the backend.")
 		return
 	}
 	next := m.providers[0].ID // from "all" (or a service that is gone) to the first
