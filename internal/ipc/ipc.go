@@ -52,6 +52,7 @@ type Event struct {
 type ProviderInfo struct {
 	ID           string                `json:"id"`
 	Name         string                `json:"name"`
+	Tag          string                `json:"tag"` // marks the service's chats in a list of several services
 	Capabilities provider.Capabilities `json:"capabilities"`
 	Connected    bool                  `json:"connected,omitempty"`
 	LoggedOut    bool                  `json:"logged_out,omitempty"` // the session ended: restart to pair again
@@ -277,7 +278,7 @@ func providers(s *state.AppState, reg *provider.Registry) []ProviderInfo {
 	out := make([]ProviderInfo, len(all))
 	for i, p := range all {
 		st := s.Status(p.ID())
-		out[i] = ProviderInfo{ID: p.ID(), Name: p.Name(), Capabilities: p.Capabilities(),
+		out[i] = ProviderInfo{ID: p.ID(), Name: p.Name(), Tag: p.Tag(), Capabilities: p.Capabilities(),
 			Connected: st.Connected, LoggedOut: st.LoggedOut, QR: st.QR, Error: st.Error, PairingHelp: p.PairingHelp()}
 	}
 	return out

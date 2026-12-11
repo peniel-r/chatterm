@@ -118,6 +118,7 @@ type fakeService struct {
 
 func (f *fakeService) ID() string          { return "fake" }
 func (f *fakeService) Name() string        { return "Fake" }
+func (f *fakeService) Tag() string         { return "F" }
 func (f *fakeService) PairingHelp() string { return "" }
 func (f *fakeService) Capabilities() provider.Capabilities {
 	return provider.Capabilities{}
@@ -181,7 +182,11 @@ func TestRoutingAndCapabilities(t *testing.T) {
 			t.Errorf("%s %s: got %+v, want an error", req.Cmd, req.Chat, e)
 		}
 	}
-	if !strings.Contains(got[len(got)-6].Text, "Fake does not support") {
-		t.Errorf("refusal should name the provider: %q", got[len(got)-6].Text)
+	named := false
+	for _, e := range got {
+		named = named || e.Type == "error" && strings.Contains(e.Text, "Fake does not support")
+	}
+	if !named {
+		t.Errorf("a refusal should name the provider: %+v", got)
 	}
 }

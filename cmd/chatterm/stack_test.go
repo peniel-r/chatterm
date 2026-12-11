@@ -36,6 +36,7 @@ type chatService struct {
 
 func (c *chatService) ID() string          { return "chat" }
 func (c *chatService) Name() string        { return "ChatService" }
+func (c *chatService) Tag() string         { return "C" }
 func (c *chatService) PairingHelp() string { return "Scan this with the ChatService app:" }
 func (c *chatService) Capabilities() provider.Capabilities {
 	return provider.Capabilities{Reply: true}

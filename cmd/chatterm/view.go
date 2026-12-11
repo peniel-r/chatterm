@@ -177,10 +177,13 @@ func (m *model) chatList(w, rows int) []string {
 	lines := []string{m.chatTitle(w), sDivider.Render(strings.Repeat("─", w))}
 	end := min(m.chatScroll+rows, len(m.chats))
 	for i := m.chatScroll; i < end; i++ {
-		lines = append(lines, chatRow(m.chats[i], w, i == m.selected))
+		lines = append(lines, chatRow(m.chats[i], m.tagOf(m.chats[i]), w, i == m.selected))
 	}
 	if len(m.chats) == 0 {
-		if m.search == "" {
+		if m.filter != "" && m.search == "" {
+			p, _ := m.service(m.filter)
+			lines = append(lines, sHint.Render("No "+p.Name+" chats yet."))
+		} else if m.search == "" {
 			lines = append(lines, sHint.Render("No chats yet – waiting for messages…"))
 		} else {
 			lines = append(lines, sHint.Render("No chat matches."))
@@ -192,13 +195,23 @@ func (m *model) chatList(w, rows int) []string {
 // chatTitle is the search bar while searching or filtering, the panel title otherwise.
 func (m *model) chatTitle(w int) string {
 	if m.focus != focusSearch && m.search == "" {
+		switch p, ok := m.service(m.filter); {
+		case ok:
+			return sTitle.Render("Chats") + sMuted.Render(" · "+p.Name+"  f next")
+		case len(m.providers) > 1:
+			return sTitle.Render("Chats") + sMuted.Render("  / search  f service")
+		}
 		return sTitle.Render("Chats") + sMuted.Render("  / to search")
 	}
-	return sTitle.Render("/ ") + m.shownSearch(w) + sMuted.Render(fmt.Sprintf(" %d", len(m.chats)))
+	count := fmt.Sprintf(" %d", len(m.chats))
+	if p, ok := m.service(m.filter); ok {
+		count += " " + strings.TrimSpace(m.tagOf(ipc.Chat{Provider: p.ID})) // the service the search is limited to
+	}
+	return sTitle.Render("/ ") + m.shownSearch(w) + sMuted.Render(count)
 }
 
 // chatRow is one chat list line: "▌ 📌 Name    3  15:04".
-func chatRow(c ipc.Chat, w int, selected bool) string {
+func chatRow(c ipc.Chat, tag string, w int, selected bool) string {
 	fill := lipgloss.NewStyle()
 	if selected {
 		fill = fill.Background(cSelBg)
@@ -217,15 +230,16 @@ func chatRow(c ipc.Chat, w int, selected bool) string {
 	if c.Pinned {
 		pin = "📌 "
 	}
-	label := trunc(pin+c.Name, max(w-3-rightW, 1))
-	gap := max(w-2-width(label)-rightW, 1)
+	tagW := width(tag)
+	label := trunc(pin+c.Name, max(w-3-rightW-tagW, 1))
+	gap := max(w-2-tagW-width(label)-rightW, 1)
 	name := fill.Foreground(cText)
 	bar := " "
 	if selected {
 		name = name.Bold(true)
 		bar = fill.Foreground(cGreen).Render("▌")
 	}
-	return bar + fill.Render(" ") + name.Render(label) + fill.Render(strings.Repeat(" ", gap)) + right.String()
+	return bar + fill.Render(" ") + fill.Foreground(cMuted).Render(tag) + name.Render(label) + fill.Render(strings.Repeat(" ", gap)) + right.String()
 }
 
 // ── Messages ──────────────────────────────────────────────────────────────
@@ -613,7 +627,11 @@ func (m *model) statusLine() string {
 	case focusSearch:
 		s += hints("type", "filter", "↑/↓", "select", "Enter", "open", "Tab", "keep", "Esc", "clear")
 	default:
-		s += hints("j/k", "move", "/", "search", "g/G", "top/end", "i", "type", "q", "quit")
+		if len(m.providers) > 1 {
+			s += hints("j/k", "move", "/", "search", "f", "service", "i", "type", "q", "quit")
+		} else {
+			s += hints("j/k", "move", "/", "search", "g/G", "top/end", "i", "type", "q", "quit")
+		}
 	}
 	return pad(s, m.w)
 }

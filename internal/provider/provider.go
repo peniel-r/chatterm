@@ -54,6 +54,9 @@ type Provider interface {
 	ID() string
 	// Name is the service's display name, such as "WhatsApp".
 	Name() string
+	// Tag is one or two letters that mark the service's chats in the chat
+	// list when there are several services, such as "W".
+	Tag() string
 	Capabilities() Capabilities
 	// PairingHelp tells the user what to do with the QR code the provider
 	// shows while it is not linked yet.

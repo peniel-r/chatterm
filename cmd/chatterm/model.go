@@ -82,6 +82,7 @@ type model struct {
 	lastHist  time.Time
 
 	providers []ipc.ProviderInfo     // the chat services and their state, as last reported
+	filter    string                 // ID of the only service whose chats are listed, "" for all
 	pairIdx   int                    // which of the services waiting to be linked is shown
 	images    map[string]image.Image // decoded by path; nil if unreadable
 
@@ -212,6 +213,9 @@ func (m *model) backendEvent(e ipc.Event) {
 		m.lastHist = time.Now()
 	case "chats":
 		m.providers = e.Providers
+		if _, ok := m.service(m.filter); m.filter != "" && !ok {
+			m.filter = "" // the filtered service is gone
+		}
 		m.allChats = e.Chats
 		m.refreshChats()
 	case "messages":
@@ -311,11 +315,81 @@ next:
 	return out
 }
 
-// refreshChats re-applies the search filter to the backend's list, keeping
+// byService keeps the chats of the service chosen with f, all if none is.
+func (m *model) byService(chats []ipc.Chat) []ipc.Chat {
+	if m.filter == "" {
+		return chats
+	}
+	out := make([]ipc.Chat, 0, len(chats))
+	for _, c := range chats {
+		if c.Provider == m.filter {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// service returns what the backend reported about a service, by ID.
+func (m *model) service(id string) (ipc.ProviderInfo, bool) {
+	for _, p := range m.providers {
+		if p.ID == id {
+			return p, true
+		}
+	}
+	return ipc.ProviderInfo{}, false
+}
+
+// tagOf is the mark in front of a chat in the list: "[T] ". There is none
+// while only one service is connected, as nothing needs telling apart.
+func (m *model) tagOf(c ipc.Chat) string {
+	if len(m.providers) < 2 {
+		return ""
+	}
+	p, ok := m.service(c.Provider)
+	if !ok {
+		return ""
+	}
+	tag := p.Tag
+	if tag == "" && p.Name != "" {
+		tag = strings.ToUpper(p.Name[:1])
+	}
+	if tag == "" {
+		return ""
+	}
+	return "[" + tag + "] "
+}
+
+// nextFilter cycles the service filter: all chats, then each service in turn.
+func (m *model) nextFilter() {
+	if len(m.providers) < 2 {
+		m.flash("Only one service is connected")
+		return
+	}
+	next := m.providers[0].ID // from "all" (or a service that is gone) to the first
+	for i, p := range m.providers {
+		if p.ID != m.filter {
+			continue
+		}
+		if i+1 < len(m.providers) {
+			next = m.providers[i+1].ID
+		} else {
+			next = "" // after the last: all again
+		}
+	}
+	m.filter = next
+	if p, ok := m.service(next); ok {
+		m.flash("Showing only " + p.Name + " chats")
+	} else {
+		m.flash("Showing the chats of all services")
+	}
+	m.refreshChats()
+}
+
+// refreshChats re-applies the service filter and the search to the backend's list, keeping
 // the selection on the same chat even if the order changed.
 func (m *model) refreshChats() {
 	key := m.selectedKey()
-	m.chats = filterChats(m.allChats, m.search)
+	m.chats = filterChats(m.byService(m.allChats), m.search)
 	m.selected = max(min(m.selected, len(m.chats)-1), 0)
 	for i, c := range m.chats {
 		if c.ID == key {
@@ -516,6 +590,8 @@ func (m *model) keyChats(k string) tea.Cmd {
 		return m.quit()
 	case "/":
 		m.focus = focusSearch
+	case "f":
+		m.nextFilter()
 	case "esc":
 		if m.search != "" {
 			m.setSearch("")

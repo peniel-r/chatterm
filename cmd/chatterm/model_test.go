@@ -544,3 +544,82 @@ func TestLinkScreensCycle(t *testing.T) {
 		t.Fatalf("one pending service:\n%s", got)
 	}
 }
+
+// With several services each chat carries its service's tag, and f narrows the
+// list to one service at a time.
+func TestServiceTagsAndFilter(t *testing.T) {
+	m, _ := newTestModel(100, 30)
+	wa := ipc.ProviderInfo{ID: "wa", Name: "WhatsApp", Tag: "W", Connected: true}
+	teams := ipc.ProviderInfo{ID: "teams", Name: "Teams", Tag: "T", Connected: true}
+	chats := []ipc.Chat{
+		{ID: "wa:1", Provider: "wa", Name: "Alice", Search: "alice"},
+		{ID: "teams:1", Provider: "teams", Name: "Bob", Search: "bob"},
+		{ID: "wa:2", Provider: "wa", Name: "Carol", Search: "carol"},
+	}
+	send(m, ipc.Event{Type: "chats", Providers: []ipc.ProviderInfo{wa, teams}, Chats: chats})
+	screen := func() string { return ansi.Strip(m.View().Content) }
+	listed := func() string { // the names in the chat list, in order
+		var names []string
+		for _, c := range m.chats {
+			names = append(names, c.Name)
+		}
+		return strings.Join(names, ",")
+	}
+
+	for i, l := range strings.Split(m.View().Content, "\n") { // tags must not break the layout
+		if w := ansi.StringWidth(l); w != 100 {
+			t.Fatalf("line %d is %d columns, want 100: %q", i, w, ansi.Strip(l))
+		}
+	}
+	got := screen()
+	for _, want := range []string{"[W] Alice", "[T] Bob", "[W] Carol", "f service"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("list lacks %q:\n%s", want, got)
+		}
+	}
+
+	press(m, tea.KeyPressMsg{Code: 'f', Text: "f"})
+	if got := screen(); listed() != "Alice,Carol" || !strings.Contains(got, "WhatsApp") || strings.Contains(got, "Bob") {
+		t.Fatalf("first f must show WhatsApp only: %s\n%s", listed(), got)
+	}
+	press(m, tea.KeyPressMsg{Code: 'f', Text: "f"})
+	if got := screen(); listed() != "Bob" || !strings.Contains(got, "· Teams") || m.selectedKey() != "teams:1" {
+		t.Fatalf("second f must show Teams only: %s\n%s", listed(), got)
+	}
+	press(m, tea.KeyPressMsg{Code: 'f', Text: "f"})
+	if listed() != "Alice,Bob,Carol" || m.filter != "" {
+		t.Fatalf("third f must show everything again: %s", listed())
+	}
+
+	// The filter and the search work together, and the filter survives new data.
+	press(m, tea.KeyPressMsg{Code: 'f', Text: "f"}) // WhatsApp
+	m.setSearch("a")
+	if listed() != "Alice,Carol" {
+		t.Errorf("search within WhatsApp: %s", listed())
+	}
+	m.setSearch("")
+	send(m, ipc.Event{Type: "chats", Providers: []ipc.ProviderInfo{wa, teams}, Chats: chats})
+	if listed() != "Alice,Carol" {
+		t.Errorf("an update must keep the filter: %s", listed())
+	}
+	// A service that goes away takes its filter with it.
+	press(m, tea.KeyPressMsg{Code: 'f', Text: "f"}) // Teams
+	send(m, ipc.Event{Type: "chats", Providers: []ipc.ProviderInfo{wa}, Chats: chats})
+	if m.filter != "" || listed() != "Alice,Bob,Carol" {
+		t.Errorf("filter = %q, list = %s", m.filter, listed())
+	}
+}
+
+// With one service nothing needs telling apart: no tags, and f says so.
+func TestNoTagsWithOneService(t *testing.T) {
+	m, _ := newTestModel(100, 30)
+	openChat(m, nil)
+	got := ansi.Strip(m.View().Content)
+	if strings.Contains(got, "[W]") || strings.Contains(got, "f service") {
+		t.Errorf("a single service needs no tags or filter hint:\n%s", got)
+	}
+	press(m, tea.KeyPressMsg{Code: 'f', Text: "f"})
+	if m.filter != "" || !strings.Contains(m.status, "Only one service") {
+		t.Errorf("filter = %q, status = %q", m.filter, m.status)
+	}
+}

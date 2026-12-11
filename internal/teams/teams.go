@@ -74,6 +74,7 @@ func New(s *state.AppState, cfg Config) *Teams {
 
 func (t *Teams) ID() string   { return "teams" }
 func (t *Teams) Name() string { return "Teams" }
+func (t *Teams) Tag() string  { return "T" }
 
 func (t *Teams) Capabilities() provider.Capabilities {
 	return provider.Capabilities{Reply: true, React: true, Edit: true, ReadReceipts: true}

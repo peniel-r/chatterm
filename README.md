@@ -14,6 +14,7 @@ The WhatsApp side is a Go backend built on [whatsmeow](https://github.com/tulir/
 - **Three panels.** Chat list on the left, messages on the right, input at the bottom. `Tab` switches between them.
 - **Chat order.** Chats are sorted like on your phone: pinned chats (📌) first, the most recently pinned on top, then all others by their latest activity. Pinning or unpinning on your phone updates the list live.
 - **Search.** `/` or `Ctrl+F` filters chats by name or number.
+- **Several services.** With WhatsApp and Teams both connected, each chat is marked `[W]` or `[T]`, and `f` in the chat list shows one service at a time (all, then each service in turn).
 - **Message yourself.** The list always has a chat with your own number, shown as "*Your name* (You)", for notes and links. Search for `you` to find it.
 - **Deleted messages.** Messages the sender deletes stay in the history, shown in red with a `deleted` tag. If the original never arrived, a red "This message was deleted" placeholder is shown instead.
 - **Edited messages.** Edits made on a phone show up live, with an `edited` tag. Press `h` in the message panel to show every earlier version above the current text. To edit one of your own messages, select it and press `e`: change the text and press Enter. WhatsApp allows this for 15 minutes after sending.

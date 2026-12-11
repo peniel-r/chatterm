@@ -69,6 +69,7 @@ func Open(ctx context.Context, s *state.AppState) (*WhatsApp, error) {
 
 func (w *WhatsApp) ID() string   { return provider.WhatsApp }
 func (w *WhatsApp) Name() string { return "WhatsApp" }
+func (w *WhatsApp) Tag() string  { return "W" }
 
 func (w *WhatsApp) PairingHelp() string {
 	return "On your phone open WhatsApp → Linked Devices → Link a Device and scan:"
